@@ -1,13 +1,17 @@
+import { z } from 'zod';
 import { logger } from '../../platform/logger.js';
 import { extractJsonObject } from './json-extract.js';
-import { buildTurnPrompt } from './system-prompt.js';
-import { z } from 'zod';
-import { agentTurnSchema, type AgentTurn, type AgentTurnInput, type LLMProvider } from './types.js';
+import { buildIntakePrompt, buildTurnPrompt } from './system-prompt.js';
+import { agentTurnSchema, intakeSchema, type LLMProvider } from './types.js';
 
+/**
+ * Local development only: runs the agent through Claude Code with the
+ * developer's own login, so trying the conversation costs nothing extra.
+ * The server uses anthropic-api.provider.ts instead.
+ */
 async function askModel(prompt: string): Promise<string> {
   // Imported here instead of at module load, so the package can sit in
-  // devDependencies. Production runs LLM_PROVIDER=mock and never reaches this
-  // line, which keeps roughly 230MB of Claude Code out of the runtime image.
+  // devDependencies and stay out of the runtime image (about 230MB).
   const { query } = await import('@anthropic-ai/claude-agent-sdk');
 
   let raw = '';
@@ -28,7 +32,7 @@ async function askModel(prompt: string): Promise<string> {
   return raw;
 }
 
-function parseTurn(raw: string): AgentTurn | null {
+function parse<T>(raw: string, schema: z.ZodType<T>): T | null {
   let parsed: unknown;
 
   try {
@@ -38,7 +42,7 @@ function parseTurn(raw: string): AgentTurn | null {
     return null;
   }
 
-  const result = agentTurnSchema.safeParse(parsed);
+  const result = schema.safeParse(parsed);
 
   if (!result.success) {
     logger.warn(
@@ -51,26 +55,47 @@ function parseTurn(raw: string): AgentTurn | null {
   return result.data;
 }
 
+/**
+ * The Agent SDK has no structured outputs, so the schema goes into the prompt
+ * and the answer is parsed and validated here, with one retry.
+ */
+async function ask<T>(prompt: string, schema: z.ZodType<T>): Promise<T> {
+  const withFormat = `${prompt}
+
+החזר **רק** אובייקט JSON יחיד, בלי טקסט לפניו או אחריו, לפי ה-JSON Schema הזה:
+${JSON.stringify(z.toJSONSchema(schema))}`;
+
+  const first = parse(await askModel(withFormat), schema);
+  if (first) return first;
+
+  logger.warn('agent returned invalid JSON, retrying once');
+
+  const second = parse(
+    await askModel(`${withFormat}\n\nהתשובה הקודמת שלך לא הייתה JSON תקין לפי הסכמה.`),
+    schema,
+  );
+  if (second) return second;
+
+  throw new Error('LLM returned invalid JSON twice');
+}
 
 export const agentSdkProvider: LLMProvider = {
   name: 'claude-agent-sdk',
 
-  async runTurn(input: AgentTurnInput): Promise<AgentTurn> {
-    const prompt = buildTurnPrompt(input);
-
-    const first = parseTurn(await askModel(prompt));
-    if (first) return first;
-
-    logger.warn('agent returned invalid JSON, retrying once');
-
-    const retryPrompt = `${prompt}
-
-התשובה הקודמת שלך לא הייתה JSON תקין לפי הסכמה.
-החזר עכשיו **רק** אובייקט JSON יחיד, בלי שום טקסט אחר.`;
-
-    const second = parseTurn(await askModel(retryPrompt));
-    if (second) return second;
-
-    throw new Error('LLM returned invalid JSON twice');
+  runIntake(input) {
+    return ask(
+      `${buildIntakePrompt(input.product)}\n\n## תשובת הלקוח\n\n${input.userMessage}`,
+      intakeSchema,
+    );
   },
+
+  runTurn(input) {
+    return ask(buildTurnPrompt(input), agentTurnSchema);
+  },
+
+  // The prompt-only interface cannot pass a picture, so locally these two fall
+  // back to safe defaults. The API provider looks at the image.
+  classifyImage: () => Promise.resolve('OTHER'),
+  pickUpgrades: (input) =>
+    Promise.resolve(input.options.slice(0, 3).map((option) => option.id)),
 };

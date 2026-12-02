@@ -27,9 +27,10 @@ ENV NODE_ENV=production
 WORKDIR /app
 
 # Prisma's migration engine is a native binary linked against OpenSSL, which
-# node:24-slim does not ship.
+# node:24-slim does not ship. fontconfig-config gives sharp's text renderer the
+# config file it looks for; the fonts themselves ship in assets/fonts.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends openssl \
+ && apt-get install -y --no-install-recommends openssl fontconfig-config \
  && rm -rf /var/lib/apt/lists/*
 
 COPY package*.json ./

@@ -12,11 +12,18 @@ Node/Express API, Postgres, and two AI models doing different jobs.
 
 ## Features
 
-- Chat-based designer. The agent asks only for what it is missing, and keeps a
-  structured brief across the conversation, so "make it darker" still knows
+- Chat-based designer. It opens by asking what the design is for and how you
+  picture it, then offers three paths: create from scratch, upload your own
+  picture, or text only. The agent asks only for what it is missing, and keeps
+  a structured brief across the conversation, so "make it darker" still knows
   what it is talking about.
-- Three ways to get artwork: generate from a description, upload your own
-  image, or upload a photo and have a model transform it.
+- Uploads are recognised as a person, an animal or a logo, and a transform is
+  worded for what the picture is. A logo keeps its letters and shapes.
+- A text editor: add text boxes, drag them anywhere, resize them, pick a colour
+  and one of three fonts chosen for the design's purpose. Hebrew included.
+- Upgrade offers. After a design is made, the agent looks at it and suggests
+  three upgrades (a frame, an effect, a matching font). They never redraw the
+  picture itself.
 - Drag to move and resize the design on the product. No image is regenerated.
 - Every change is a new version, so you can go back.
 - Cart, orders and a sandbox payment flow. The same product with two different
@@ -54,15 +61,23 @@ swapping the image provider does not touch the agent.
         v  ImageGenProvider / ImageEditProvider / nothing
    artwork.png  (transparent, print resolution)
         |
+        v  Compositor (sharp), plus the customer's text layers
+   print.png    (artwork and text at print resolution, the shape of the print area)
+        |
         v  Compositor (sharp)
-   mockup.png   (artwork placed inside the product's print area)
+   mockup.png   (the print file placed on the product photo)
         |
         v  StorageProvider -> Asset rows -> DesignVersion
 ```
 
-Each version keeps two files: the transparent artwork a printer would use, and
-the mockup the customer sees. Because they are separate, moving or resizing a
-logo only re-renders the mockup. No model call, no cost.
+Each version keeps three files: the artwork as the model made it, the print
+file, and the mockup. The mockup is built from the print file, so what the
+customer sees is exactly what gets printed. Moving the design or editing its
+text re-renders only the print file and the mockup. No model call, no cost.
+
+Text is never drawn by an image model, because image models misspell letters.
+The API draws it with font files that ship in `apps/api/assets/fonts`, and the
+web app loads the same files for its preview.
 
 More detail in [docs/architecture.md](docs/architecture.md).
 
@@ -144,10 +159,32 @@ git pull
 docker compose -p madebyyou-prod --env-file .env.prod   -f docker-compose.prod.yml up -d --build
 ```
 
-The deployed demo runs `LLM_PROVIDER=mock` and `IMAGE_PROVIDER=mock`. A public
-link holding real model credentials is a bill waiting to happen, and the mock
-providers exercise the same pipeline for nothing. The screenshots above are
-real model output.
+### Who gets the design chat
+
+The chat calls paid models, so for now it is open only to accounts I approve.
+Every new user starts with `aiAccess = false` and sees a short note instead of
+the chat. The rest of the store works for everyone.
+
+The flag is read from the database on every request instead of being carried
+in the JWT. Tokens live for 7 days, and revoking access should not have to
+wait for one to expire.
+
+Approval sits behind two limits. Each approved account gets a daily cap on
+messages and on generated images (`DAILY_MESSAGE_LIMIT`, `DAILY_IMAGE_LIMIT`,
+counted over a rolling 24 hours, failed calls not counted), and each design
+gets at most `UPGRADE_ROUNDS_PER_DESIGN` rounds of upgrade offers, three
+images each. Both provider accounts also have a monthly spend limit as the
+last line.
+
+Approving and revoking an account on the server:
+
+```bash
+docker compose -p madebyyou-prod -f docker-compose.prod.yml exec postgres \
+  psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+  -c "UPDATE users SET \"aiAccess\" = true WHERE email = 'someone@example.com';"
+```
+
+Set it back to `false` to revoke. It takes effect on the user's next request.
 
 A few things containerising the app surfaced that local development never did:
 `node:24-slim` ships no OpenSSL, which Prisma's migration engine needs; the
@@ -197,12 +234,20 @@ Environment:
 |---|---|
 | `DATABASE_URL` | Postgres connection string |
 | `JWT_SECRET` | 32+ chars |
+| `LLM_PROVIDER` | `mock`, `agent-sdk` (local, uses your Claude Code login) or `anthropic` (Claude API, for the server) |
+| `ANTHROPIC_API_KEY` | only needed when `LLM_PROVIDER=anthropic` |
+| `LLM_MODEL` | defaults to `claude-opus-5-5` |
 | `IMAGE_PROVIDER` | `mock` or `openai` |
 | `OPENAI_API_KEY` | only needed when `IMAGE_PROVIDER=openai` |
 | `IMAGE_QUALITY` | `low` to `max`. `low` is about $0.006 per image |
+| `DAILY_MESSAGE_LIMIT` | real agent messages per approved user per 24 hours, default 40 |
+| `DAILY_IMAGE_LIMIT` | real images per approved user per 24 hours, default 20 |
+| `UPGRADE_ROUNDS_PER_DESIGN` | rounds of three upgrade previews per design, default 2 |
 
-With `IMAGE_PROVIDER=mock` the whole thing runs with no API keys. The mock
-returns real transparent PNGs, so the pipeline still works end to end.
+With both providers on `mock` the whole thing runs with no API keys. The mock
+returns real transparent PNGs, so the pipeline still works end to end. The chat
+itself is only open to accounts with `aiAccess` set, so approve your local
+account first.
 
 ## Some decisions worth calling out
 

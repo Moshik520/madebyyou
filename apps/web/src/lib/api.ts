@@ -72,6 +72,8 @@ export type AuthUser = {
   id: string;
   email: string;
   name: string | null;
+  /** Approved for the real Claude chat and image models. */
+  aiAccess: boolean;
 };
 
 export function login(
@@ -211,11 +213,7 @@ export function payOrder(
 
 export type ArtworkSource = 'GENERATE' | 'UPLOAD' | 'UPLOAD_TRANSFORM';
 
-export type TextOverlay = {
-  content: string | null;
-  placement: 'ABOVE' | 'BELOW' | 'CENTER';
-  color: string | null;
-};
+export type Placement = { x: number; y: number; scale: number };
 
 export type DesignBrief = {
   artworkSource: ArtworkSource | null;
@@ -224,7 +222,7 @@ export type DesignBrief = {
   colorPalette: string[];
   mood: string | null;
   negative: string | null;
-  textOverlay: TextOverlay | null;
+  placement?: Placement;
 };
 
 export type AgentTurn = {
@@ -241,6 +239,7 @@ export type ChatMessage = {
   role: 'USER' | 'ASSISTANT';
   content: string;
   designVersionId: string | null;
+  upgradeRoundId: string | null;
   createdAt: string;
 };
 
@@ -252,7 +251,31 @@ export type PrintArea = {
   shape?: string;
 };
 
-export type Placement = { x: number; y: number; scale: number };
+export type FontId =
+  | 'amatic'
+  | 'suez'
+  | 'rubik'
+  | 'frank'
+  | 'secular'
+  | 'karantina'
+  | 'heebo'
+  | 'assistant';
+
+/** A line of text the customer placed. Positions are fractions of the print area. */
+export type TextLayer = {
+  id: string;
+  content: string;
+  font: FontId;
+  color: string;
+  x: number;
+  y: number;
+  /** Font size as a fraction of the print area's height. */
+  size: number;
+};
+
+export type DesignMode = 'GENERATE' | 'UPLOAD' | 'TEXT';
+export type SourceAction = 'TRANSFORM' | 'TEXT' | 'AS_IS';
+export type ImageKind = 'PERSON' | 'ANIMAL' | 'LOGO' | 'OTHER';
 
 export type DesignProject = {
   id: string;
@@ -291,21 +314,95 @@ export type DesignVersion = {
   imagePrompt: string | null;
   provider: string;
   placement: Placement;
+  textLayers: TextLayer[];
+  upgradeStyle: string | null;
   derivedFromVersionId: string | null;
   createdAt: string;
   artworkUrl: string | null;
   mockupUrl: string | null;
+  printUrl: string | null;
 };
+
+export type UpgradeRound = {
+  id: string;
+  baseVersionId: string;
+  previews: { id: string; style: string; label: string; mockupUrl: string }[];
+};
+
+/** The whole state of a design chat, as the server sees it. */
+export type Conversation = {
+  brief: DesignBrief;
+  mode: DesignMode | null;
+  purpose: string | null;
+  purposeCategory: 'GIFT' | 'EVENT' | 'PERSONAL' | 'BUSINESS' | null;
+  imageKind: ImageKind | null;
+  currentVersionId: string | null;
+  sourceImage: { id: string; url: string } | null;
+  fontOptions: FontId[];
+  upgradeRoundsLeft: number;
+  messages: ChatMessage[];
+  versions: DesignVersion[];
+  upgradeRounds: UpgradeRound[];
+};
+
+/** Every chat action answers with the whole conversation, plus what just happened. */
+export type ChatUpdate = Conversation & {
+  turn?: AgentTurn | null;
+  mentionsImage?: boolean;
+  openTextEditorFor?: string;
+};
+
+const post = (path: string, body?: unknown): Promise<ChatUpdate> =>
+  request(path, { method: 'POST', body: body ? JSON.stringify(body) : undefined });
+
+export function fetchConversation(projectId: string): Promise<Conversation> {
+  return request(`/design-projects/${projectId}/conversation`);
+}
+
+export function sendAgentMessage(projectId: string, content: string): Promise<ChatUpdate> {
+  return post(`/design-projects/${projectId}/messages`, { content });
+}
+
+export function chooseMode(projectId: string, mode: DesignMode): Promise<ChatUpdate> {
+  return post(`/design-projects/${projectId}/mode`, { mode });
+}
+
+export function attachSource(projectId: string, assetId: string): Promise<ChatUpdate> {
+  return post(`/design-projects/${projectId}/source`, { assetId });
+}
+
+export function chooseSourceAction(
+  projectId: string,
+  action: SourceAction,
+): Promise<ChatUpdate> {
+  return post(`/design-projects/${projectId}/source-action`, { action });
+}
 
 export function placeDesignVersion(
   projectId: string,
   versionId: string,
   placement: Placement,
-): Promise<{ version: DesignVersion }> {
-  return request(`/design-projects/${projectId}/versions/${versionId}/placement`, {
-    method: 'POST',
-    body: JSON.stringify(placement),
+): Promise<ChatUpdate> {
+  return post(`/design-projects/${projectId}/versions/${versionId}/placement`, placement);
+}
+
+export function saveTextLayers(
+  projectId: string,
+  versionId: string,
+  layers: TextLayer[],
+): Promise<ChatUpdate> {
+  return request(`/design-projects/${projectId}/versions/${versionId}/text`, {
+    method: 'PUT',
+    body: JSON.stringify({ layers }),
   });
+}
+
+export function requestUpgrades(projectId: string, versionId: string): Promise<ChatUpdate> {
+  return post(`/design-projects/${projectId}/versions/${versionId}/upgrades`);
+}
+
+export function selectUpgrade(projectId: string, previewId: string): Promise<ChatUpdate> {
+  return post(`/design-projects/${projectId}/upgrades/${previewId}/select`);
 }
 
 export type UploadedAsset = {
@@ -341,29 +438,4 @@ export async function uploadImage(file: File): Promise<{ asset: UploadedAsset }>
   }
 
   return payload as { asset: UploadedAsset };
-}
-
-export function fetchConversation(projectId: string): Promise<{
-  brief: DesignBrief;
-  currentVersionId: string | null;
-  sourceImage: { id: string; url: string } | null;
-  messages: ChatMessage[];
-  versions: DesignVersion[];
-}> {
-  return request(`/design-projects/${projectId}/conversation`);
-}
-
-export function sendAgentMessage(
-  projectId: string,
-  content: string,
-  assetId?: string,
-): Promise<{
-  turn: AgentTurn;
-  messages: ChatMessage[];
-  version: DesignVersion | null;
-}> {
-  return request(`/design-projects/${projectId}/messages`, {
-    method: 'POST',
-    body: JSON.stringify(assetId ? { content, assetId } : { content }),
-  });
 }

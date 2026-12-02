@@ -36,6 +36,17 @@ function createImageEditProvider(): ImageEditProvider {
 export const imageGenProvider: ImageGenProvider = createImageGenProvider();
 export const imageEditProvider: ImageEditProvider = createImageEditProvider();
 
+
+/**
+ * Provider names stored on versions that cost nothing. Everything else was a
+ * paid model call and counts toward the daily image limit.
+ */
+export const FREE_IMAGE_PROVIDERS = [
+  mockImageProvider.name,
+  mockImageEditProvider.name,
+  'none',
+];
+
 export type {
   EditInput,
   GenerateInput,

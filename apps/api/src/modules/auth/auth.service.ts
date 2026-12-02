@@ -28,6 +28,7 @@ export async function registerUser(input: RegisterInput) {
         id: true,
         email: true,
         name: true,
+        aiAccess: true,
         createdAt: true,
       },
     });
@@ -63,14 +64,19 @@ export async function loginUser(input: LoginInput) {
 
   return {
     token,
-    user: { id: user.id, email: user.email, name: user.name },
+    user: {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      aiAccess: user.aiAccess,
+    },
   };
 }
 
 export async function getUserById(userId: string) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, email: true, name: true, createdAt: true },
+    select: { id: true, email: true, name: true, aiAccess: true, createdAt: true },
   });
 
   if (!user) {

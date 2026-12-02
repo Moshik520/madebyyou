@@ -7,16 +7,11 @@ const sourceLabels: Record<string, string> = {
   UPLOAD_TRANSFORM: 'שינוי תמונה שלך',
 };
 
-const placementLabels: Record<string, string> = {
-  ABOVE: 'מעל',
-  BELOW: 'מתחת',
-  CENTER: 'במרכז',
-};
-
 type Row = { label: string; value: string | null; swatches?: string[] };
 
-function buildRows(brief: DesignBrief): Row[] {
+function buildRows(brief: DesignBrief, purpose: string | null): Row[] {
   const rows: Row[] = [
+    { label: 'מטרה', value: purpose },
     {
       label: 'מקור',
       value: brief.artworkSource ? sourceLabels[brief.artworkSource] ?? null : null,
@@ -31,20 +26,18 @@ function buildRows(brief: DesignBrief): Row[] {
     { label: 'אווירה', value: brief.mood },
   ];
 
-  if (brief.textOverlay) {
-    rows.push({
-      label: 'טקסט',
-      value: brief.textOverlay.content
-        ? `"${brief.textOverlay.content}" — ${placementLabels[brief.textOverlay.placement] ?? ''}`
-        : `${placementLabels[brief.textOverlay.placement] ?? ''} (עוד לא נקבע)`,
-    });
-  }
 
   return rows;
 }
 
-export function BriefCard({ brief }: { brief: DesignBrief }) {
-  const rows = buildRows(brief);
+export function BriefCard({
+  brief,
+  purpose,
+}: {
+  brief: DesignBrief;
+  purpose: string | null;
+}) {
+  const rows = buildRows(brief, purpose);
   const filled = rows.filter((r) => r.value !== null).length;
 
   return (

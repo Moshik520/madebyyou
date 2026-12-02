@@ -20,18 +20,18 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-
+  // Real Claude chat and OpenAI images cost money, so they are off until an
+  // admin approves the account. Checked on every request, never put in the JWT,
+  // so revoking takes effect on the next message.
+  aiAccess Boolean @default(false)
 
   designProjects DesignProject[]
   cart           Cart?
   orders         Order[]
   assets         Asset[]
 
-
-
   @@map("users")
 }
-
 
 model Product {
   id          String   @id @default(uuid())
@@ -45,14 +45,34 @@ model Product {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-
-
   designProjects DesignProject[]
   cartItems      CartItem[]
   orderItems     OrderItem[]
 
-
   @@map("products")
+}
+
+/// Which path the customer picked after describing the idea.
+enum DesignMode {
+  GENERATE
+  UPLOAD
+  TEXT
+}
+
+/// The four purposes the font suggestions are keyed on.
+enum PurposeCategory {
+  GIFT
+  EVENT
+  PERSONAL
+  BUSINESS
+}
+
+/// What an uploaded picture shows. Decides how a transform is worded.
+enum ImageKind {
+  PERSON
+  ANIMAL
+  LOGO
+  OTHER
 }
 
 enum DesignProjectStatus {
@@ -72,6 +92,11 @@ model DesignProject {
   /// rather than in the brief because it is our identifier, not the model's.
   sourceAssetId    String?
   currentVersionId String?             @unique
+  /// The customer's own words about what the design is for.
+  purpose          String?
+  purposeCategory  PurposeCategory?
+  mode             DesignMode?
+  imageKind        ImageKind?
   createdAt        DateTime            @default(now())
   updatedAt        DateTime            @updatedAt
 
@@ -81,12 +106,12 @@ model DesignProject {
   sourceAsset    Asset?          @relation("ProjectSource", fields: [sourceAssetId], references: [id], onDelete: SetNull)
   versions       DesignVersion[] @relation("ProjectVersions")
   currentVersion DesignVersion?  @relation("CurrentVersion", fields: [currentVersionId], references: [id], onDelete: SetNull)
+  upgradeRounds  UpgradeRound[]
 
   @@index([userId])
   @@index([productId])
   @@map("design_projects")
 }
-
 
 model Cart {
   id        String   @id @default(uuid())
@@ -121,7 +146,6 @@ model CartItem {
   @@index([cartId])
   @@map("cart_items")
 }
-
 
 enum OrderStatus {
   PENDING
@@ -170,11 +194,12 @@ model OrderItem {
   @@map("order_items")
 }
 
-
 enum AssetKind {
   UPLOAD
   ARTWORK
   MOCKUP
+  /// Artwork plus text, at print resolution: what the printer receives.
+  PRINT
 }
 
 model Asset {
@@ -188,10 +213,13 @@ model Asset {
   storageKey String    @unique
   createdAt  DateTime  @default(now())
 
-  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  artworkOf DesignVersion[] @relation("VersionArtwork")
-  mockupOf  DesignVersion[] @relation("VersionMockup")
-  sourceOf  DesignProject[] @relation("ProjectSource")
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  artworkOf        DesignVersion[]  @relation("VersionArtwork")
+  mockupOf         DesignVersion[]  @relation("VersionMockup")
+  printOf          DesignVersion[]  @relation("VersionPrint")
+  sourceOf         DesignProject[]  @relation("ProjectSource")
+  previewArtworkOf UpgradePreview[] @relation("PreviewArtwork")
+  previewMockupOf  UpgradePreview[] @relation("PreviewMockup")
 
   @@index([userId])
   @@map("assets")
@@ -220,10 +248,13 @@ model Message {
   role            MessageRole
   content         String
   designVersionId String?
+  /// Set on the assistant message that presents a round of upgrade previews.
+  upgradeRoundId  String?
   createdAt       DateTime    @default(now())
 
   conversation  Conversation   @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   designVersion DesignVersion? @relation(fields: [designVersionId], references: [id], onDelete: SetNull)
+  upgradeRound  UpgradeRound?  @relation(fields: [upgradeRoundId], references: [id], onDelete: SetNull)
 
   @@index([conversationId])
   @@map("messages")
@@ -237,16 +268,23 @@ model DesignVersion {
   imagePrompt          String?
   artworkAssetId       String?
   mockupAssetId        String?
+  printAssetId         String?
   provider             String
   derivedFromVersionId String?
+  /// Text the customer placed on the design. Drawn by our code, never by a model.
+  textLayers           Json     @default("[]")
+  /// The upgrade style this version came from, if any.
+  upgradeStyle         String?
   createdAt            DateTime @default(now())
 
-  project   DesignProject  @relation("ProjectVersions", fields: [projectId], references: [id], onDelete: Cascade)
-  artwork   Asset?         @relation("VersionArtwork", fields: [artworkAssetId], references: [id], onDelete: SetNull)
-  mockup    Asset?         @relation("VersionMockup", fields: [mockupAssetId], references: [id], onDelete: SetNull)
-  messages  Message[]
-  cartItems CartItem[]
-  currentOf DesignProject? @relation("CurrentVersion")
+  project       DesignProject  @relation("ProjectVersions", fields: [projectId], references: [id], onDelete: Cascade)
+  artwork       Asset?         @relation("VersionArtwork", fields: [artworkAssetId], references: [id], onDelete: SetNull)
+  mockup        Asset?         @relation("VersionMockup", fields: [mockupAssetId], references: [id], onDelete: SetNull)
+  print         Asset?         @relation("VersionPrint", fields: [printAssetId], references: [id], onDelete: SetNull)
+  messages      Message[]
+  upgradeRounds UpgradeRound[]
+  cartItems     CartItem[]
+  currentOf     DesignProject? @relation("CurrentVersion")
 
   derivedFrom DesignVersion?  @relation("DerivedDesigns", fields: [derivedFromVersionId], references: [id], onDelete: SetNull)
   derivatives DesignVersion[] @relation("DerivedDesigns")
@@ -254,4 +292,39 @@ model DesignVersion {
   @@unique([projectId, versionNumber])
   @@index([projectId])
   @@map("design_versions")
+}
+
+/// One offer of three upgrade previews for a version.
+model UpgradeRound {
+  id            String   @id @default(uuid())
+  projectId     String
+  baseVersionId String
+  createdAt     DateTime @default(now())
+
+  project     DesignProject    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  baseVersion DesignVersion    @relation(fields: [baseVersionId], references: [id], onDelete: Cascade)
+  previews    UpgradePreview[]
+  messages    Message[]
+
+  @@index([projectId])
+  @@map("upgrade_rounds")
+}
+
+/// A ready-made upgraded artwork. Becomes a version only when the customer picks it.
+model UpgradePreview {
+  id             String   @id @default(uuid())
+  roundId        String
+  style          String
+  provider       String
+  /// Null for a text-only design, which has no artwork to upgrade.
+  artworkAssetId String?
+  mockupAssetId  String
+  createdAt      DateTime @default(now())
+
+  round   UpgradeRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  artwork Asset?       @relation("PreviewArtwork", fields: [artworkAssetId], references: [id], onDelete: Cascade)
+  mockup  Asset        @relation("PreviewMockup", fields: [mockupAssetId], references: [id], onDelete: Cascade)
+
+  @@index([roundId])
+  @@map("upgrade_previews")
 }

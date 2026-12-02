@@ -11,3 +11,4 @@ what it costs. Written when the decision is made, not reconstructed afterwards.
 | [4](./0004-separate-artwork-from-mockup.md) | Artwork and mockup are separate artefacts |
 | [5](./0005-cart-line-key.md) | Cart lines are keyed by a computed lineKey |
 | [6](./0006-validate-model-output-with-zod.md) | Model output is validated like any other untrusted input |
+| [7](./0007-text-and-upgrades-drawn-in-code.md) | Text and upgrades are drawn by our code, around unchanged artwork |

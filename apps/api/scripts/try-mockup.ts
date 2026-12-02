@@ -1,5 +1,5 @@
 import { prisma } from '../src/platform/prisma.js';
-import { parsePrintArea, renderMockup } from '../src/platform/compositor.js';
+import { parsePrintArea, renderMockup, renderPrint } from '../src/platform/compositor.js';
 import { imageGenProvider } from '../src/providers/image/index.js';
 import { buildImagePrompt } from '../src/providers/image/prompt-builder.js';
 import { localStorageProvider } from '../src/providers/storage/local.provider.js';
@@ -39,7 +39,8 @@ const response = await fetch(product.imageUrl);
 const productImage = Buffer.from(await response.arrayBuffer());
 
 const printArea = parsePrintArea(product.printArea);
-const mockup = await renderMockup({ productImage, artwork, printArea });
+const print = await renderPrint({ artwork, printArea });
+const mockup = await renderMockup({ productImage, print, printArea });
 console.log('mockup  :', mockup.length, 'bytes');
 
 await localStorageProvider.put('artwork/demo.png', artwork, 'image/png');

@@ -1,0 +1,48 @@
+/* The same font files the API prints with. */
+@font-face {
+  font-family: 'mby-amatic';
+  src: url('/assets/fonts/AmaticSC.ttf') format('truetype');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'mby-suez';
+  src: url('/assets/fonts/SuezOne.ttf') format('truetype');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'mby-rubik';
+  src: url('/assets/fonts/Rubik.ttf') format('truetype');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'mby-frank';
+  src: url('/assets/fonts/FrankRuhlLibre.ttf') format('truetype');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'mby-secular';
+  src: url('/assets/fonts/SecularOne.ttf') format('truetype');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'mby-karantina';
+  src: url('/assets/fonts/Karantina.ttf') format('truetype');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'mby-heebo';
+  src: url('/assets/fonts/Heebo.ttf') format('truetype');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'mby-assistant';
+  src: url('/assets/fonts/Assistant.ttf') format('truetype');
+  font-display: swap;
+}

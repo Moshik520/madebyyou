@@ -7,16 +7,28 @@ const envSchema = z.object({
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
   JWT_EXPIRES_IN: z.string().default('7d'),
   PAYMENT_PROVIDER: z.enum(['mock']).default('mock'),
-  LLM_PROVIDER: z.enum(['agent-sdk', 'mock']).default('agent-sdk'),
+  LLM_PROVIDER: z.enum(['agent-sdk', 'anthropic', 'mock']).default('agent-sdk'),
+  ANTHROPIC_API_KEY: z.string().min(1).optional(),
+  LLM_MODEL: z.string().min(1).default('claude-opus-5-5'),
   IMAGE_PROVIDER: z.enum(['mock', 'openai']).default('mock'),
   OPENAI_API_KEY: z.string().min(1).optional(),
   IMAGE_QUALITY: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).default('low'),
 
-
-
+  // Per approved user, over a rolling 24 hours. Only real model calls count.
+  DAILY_MESSAGE_LIMIT: z.coerce.number().int().positive().default(40),
+  DAILY_IMAGE_LIMIT: z.coerce.number().int().positive().default(20),
+  // Each round is three images, so this caps upgrades per design.
+  UPGRADE_ROUNDS_PER_DESIGN: z.coerce.number().int().nonnegative().default(2),
 });
 
 const parsed = envSchema
+  .refine(
+    (env) => env.LLM_PROVIDER !== 'anthropic' || Boolean(env.ANTHROPIC_API_KEY),
+    {
+      message: 'ANTHROPIC_API_KEY is required when LLM_PROVIDER is "anthropic"',
+      path: ['ANTHROPIC_API_KEY'],
+    },
+  )
   .refine(
     (env) => env.IMAGE_PROVIDER !== 'openai' || Boolean(env.OPENAI_API_KEY),
     {
