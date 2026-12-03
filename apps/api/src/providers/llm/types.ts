@@ -1,3 +1,4 @@
+import type { ProductColor } from '../../platform/product-color.js';
 import { z } from 'zod';
 
 /**
@@ -72,7 +73,7 @@ export const intakeSchema = z.object({
 export type Intake = z.infer<typeof intakeSchema>;
 
 export type IntakeInput = {
-  product: { name: string; description: string };
+  product: { name: string; description: string; color: ProductColor | null };
   userMessage: string;
 };
 
@@ -108,15 +109,41 @@ export const imageClassificationSchema = z.object({ kind: imageKindSchema });
 /** One entry of the upgrade catalog, as the model sees it. */
 export type UpgradeOption = { id: string; label: string; description: string };
 
-export const upgradePickSchema = z.object({
-  styles: z.array(z.string()),
+/** Where the agent wants one text box to sit with a given upgrade style. */
+export const textPlacementSchema = z.object({
+  layerId: z.string(),
+  /** Centre of the text, as fractions of the print area. */
+  x: z.number(),
+  y: z.number(),
+  /** Font size as a fraction of the print area's height. */
+  size: z.number(),
 });
 
+export type TextPlacement = z.infer<typeof textPlacementSchema>;
+
+export const upgradePickSchema = z.object({
+  styles: z.array(
+    z.object({
+      id: z.string(),
+      /** One entry per text box. Empty when the design has no text. */
+      textLayout: z.array(textPlacementSchema),
+    }),
+  ),
+});
+
+export type UpgradePick = z.infer<typeof upgradePickSchema>['styles'][number];
+
 export type UpgradePickInput = {
-  /** The current design as a PNG. */
+  /** The current design as a PNG, text included. */
   image: Buffer;
   purpose: string | null;
+  /** What the design is printed on; the image shows it on that colour. */
+  productColor: ProductColor | null;
   options: UpgradeOption[];
+  /** The customer's text boxes, so the agent can rearrange them. */
+  textLayers: { id: string; content: string; x: number; y: number; size: number }[];
+  /** When set, the styles are already chosen and only the text layout is asked for. */
+  fixedStyles?: string[];
 };
 
 export interface LLMProvider {
@@ -127,6 +154,9 @@ export interface LLMProvider {
   runTurn(input: AgentTurnInput): Promise<AgentTurn>;
   /** Looks at an uploaded picture and says what it shows. */
   classifyImage(image: Buffer): Promise<ImageKind>;
-  /** Looks at a finished design and picks catalog styles that suit it. */
-  pickUpgrades(input: UpgradePickInput): Promise<string[]>;
+  /**
+   * Looks at a finished design, picks catalog styles that suit it, and for each
+   * one says where the customer's text should sit and how big it should be.
+   */
+  pickUpgrades(input: UpgradePickInput): Promise<UpgradePick[]>;
 }

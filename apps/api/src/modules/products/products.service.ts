@@ -9,6 +9,10 @@ const productSelect = {
   basePrice: true,
   imageUrl: true,
   printArea: true,
+  colors: {
+    select: { id: true, name: true, hex: true, imageUrl: true },
+    orderBy: { sortOrder: 'asc' },
+  },
 } as const;
 
 function toProductDto<T extends { basePrice: { toFixed(digits: number): string } }>(

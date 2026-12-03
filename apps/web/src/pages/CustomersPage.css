@@ -1,0 +1,124 @@
+.customers {
+  background: var(--brand-blue-soft);
+  min-height: 70vh;
+}
+
+.customers__status,
+.customers__error {
+  margin-top: 32px;
+}
+
+.customers__error {
+  color: #b3261e;
+}
+
+.customers__empty {
+  margin-top: 40px;
+  padding: 40px 24px;
+  text-align: center;
+  background: var(--white);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+}
+
+.customers__empty p {
+  margin: 0 0 20px;
+  color: var(--muted);
+}
+
+.customers__grid {
+  list-style: none;
+  margin: 44px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  gap: 24px;
+}
+
+.testimonial {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: var(--white);
+  border-radius: var(--radius);
+  overflow: hidden;
+  border: 1px solid rgba(18, 33, 46, 0.08);
+  box-shadow: var(--shadow-sm);
+}
+
+/* The mockup is a product photo on a light-blue backdrop; a square crop keeps the grid even. */
+.testimonial__media {
+  aspect-ratio: 1;
+  background: #dceaf7;
+}
+
+.testimonial__media img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.testimonial__body {
+  margin: 0;
+  padding: 20px 22px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex: 1;
+}
+
+.testimonial__quote {
+  margin: 0;
+  flex: 1;
+  line-height: 1.7;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.testimonial__quote::before {
+  content: '”';
+  display: block;
+  height: 26px;
+  font-size: 3rem;
+  line-height: 1;
+  font-weight: 800;
+  color: var(--brand-yellow);
+}
+
+.testimonial__meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.testimonial__meta a {
+  color: var(--brand-blue-dark);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.testimonial__meta a:hover {
+  text-decoration: underline;
+}
+
+.testimonial__author {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.testimonial__remove {
+  position: absolute;
+  top: 12px;
+  inset-inline-start: 12px;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 0.85rem;
+  border: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+}

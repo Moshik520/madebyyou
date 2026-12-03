@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import {
   parsePrintArea,
+  parseTextLayers,
+  renderMockup,
   renderPrint,
   type TextLayer,
 } from '../../platform/compositor.js';
@@ -9,20 +11,24 @@ import { config } from '../../platform/config.js';
 import { BadRequestError, NotFoundError } from '../../platform/errors.js';
 import { logger } from '../../platform/logger.js';
 import { prisma } from '../../platform/prisma.js';
+import { productColorOf } from '../../platform/product-color.js';
 import { FREE_IMAGE_PROVIDERS, imageEditProvider } from '../../providers/image/index.js';
 import { llmProvider } from '../../providers/llm/index.js';
-import type { DesignBrief } from '../../providers/llm/types.js';
+import type { DesignBrief, UpgradePick } from '../../providers/llm/types.js';
 import { localStorageProvider } from '../../providers/storage/local.provider.js';
 import {
+  COLOR_FOR_PROMPT,
   assertImageBudget,
   composeDesign,
   loadProductImage,
   loadVersion,
   placementOf,
+  productPhotoOf,
   saveVersion,
 } from './design-pipeline.js';
 import {
   UPGRADE_OPTIONS,
+  applyTextLayout,
   buildUpgradePrompt,
   resolvePicks,
   upgradeStyle,
@@ -31,9 +37,52 @@ import {
 
 const ARTWORK_SIZE = 1024;
 
-/** The customer's text keeps its words and position and takes the style's look. */
+/**
+ * The customer's text keeps its words, position and size, and takes the
+ * style's look: font, colour and an effect that makes it read on the picture.
+ */
 function restyle(layers: TextLayer[], style: UpgradeStyle): TextLayer[] {
-  return layers.map((layer) => ({ ...layer, font: style.font, color: style.textColor }));
+  return layers.map((layer) => ({
+    ...layer,
+    font: style.font,
+    color: style.textColor,
+    effect: style.textEffect,
+    effectColor: style.effectColor,
+  }));
+}
+
+/** Rounds in this design that paid for new images. Reused rounds are free. */
+export function paidUpgradeRounds(projectId: string): Promise<number> {
+  return prisma.upgradeRound.count({
+    where: { projectId, previews: { some: { provider: { notIn: FREE_IMAGE_PROVIDERS } } } },
+  });
+}
+
+/**
+ * The upgrades already made for this exact artwork, from its latest round.
+ * Frames and effects do not depend on the text, so after the customer adds or
+ * edits text the same three styles are shown again, with the text, for free.
+ */
+async function previousUpgrades(projectId: string, artworkAssetId: string | null) {
+  const round = await prisma.upgradeRound.findFirst({
+    where: { projectId, baseVersion: { artworkAssetId } },
+    orderBy: { createdAt: 'desc' },
+    select: {
+      previews: {
+        select: {
+          style: true,
+          artworkAssetId: true,
+          artwork: { select: { storageKey: true } },
+        },
+        orderBy: { createdAt: 'asc' },
+      },
+    },
+  });
+
+  return (round?.previews ?? []).flatMap((p) => {
+    const style = upgradeStyle(p.style);
+    return style ? [{ style, artworkAssetId: p.artworkAssetId, artwork: p.artwork }] : [];
+  });
 }
 
 async function storeAsset(
@@ -72,9 +121,9 @@ export async function createUpgradeRound(userId: string, projectId: string, vers
     where: { id: projectId, userId },
     select: {
       purpose: true,
-      product: { select: { imageUrl: true, printArea: true } },
+      color: { select: { imageUrl: true, name: true, hex: true } },
+      product: { select: { imageUrl: true, printArea: true, colors: COLOR_FOR_PROMPT } },
       conversation: { select: { id: true } },
-      _count: { select: { upgradeRounds: true } },
     },
   });
 
@@ -82,73 +131,130 @@ export async function createUpgradeRound(userId: string, projectId: string, vers
     throw new NotFoundError('Design project not found');
   }
 
-  if (project._count.upgradeRounds >= config.UPGRADE_ROUNDS_PER_DESIGN) {
-    throw new BadRequestError(
-      `אפשר לקבל עד ${config.UPGRADE_ROUNDS_PER_DESIGN} סבבי שדרוג לכל עיצוב. אפשר לפתוח צ'אט חדש.`,
-    );
-  }
-
   const source = await loadVersion(userId, projectId, versionId);
   const brief = source.brief as DesignBrief;
   const placement = placementOf(brief);
   const printArea = parsePrintArea(project.product.printArea);
-  const paid = Boolean(source.artworkData) && !FREE_IMAGE_PROVIDERS.includes(imageEditProvider.name);
+  const productImage = await loadProductImage(productPhotoOf(project));
+  const color = productColorOf(project);
 
-  if (paid) {
-    await assertImageBudget(userId, 3);
+  type Planned = {
+    style: UpgradeStyle;
+    /** Artwork already made for this style, when it can be reused. */
+    reuse: { assetId: string | null; data: Buffer | null } | null;
+  };
+
+  // The agent judges the design as the customer sees it: text included, on the
+  // product's colour, cropped to the print area so text positions still map
+  // to 0..1 of what it sees.
+  const seen = async () => {
+    const print = await renderPrint({
+      artwork: source.artworkData,
+      placement,
+      textLayers: source.textLayers,
+      printArea,
+    });
+    const mockup = await renderMockup({ productImage, print, printArea });
+
+    return sharp(mockup)
+      .extract({ left: printArea.x, top: printArea.y, width: printArea.width, height: printArea.height })
+      .png()
+      .toBuffer();
+  };
+
+  const agentInput = {
+    purpose: project.purpose,
+    productColor: color,
+    options: UPGRADE_OPTIONS,
+    textLayers: source.textLayers.map(({ id, content, x, y, size }) => ({ id, content, x, y, size })),
+  };
+
+  let planned: Planned[];
+  let picks: UpgradePick[] = [];
+  const previous = await previousUpgrades(projectId, source.artworkAssetId);
+
+  if (previous.length > 0) {
+    planned = await Promise.all(
+      previous.map(async (p) => ({
+        style: p.style,
+        reuse: {
+          assetId: p.artworkAssetId,
+          data: p.artwork ? await localStorageProvider.read(p.artwork.storageKey) : null,
+        },
+      })),
+    );
+
+    // Same frames as before, so only the text needs the agent's eye.
+    if (source.textLayers.length > 0) {
+      picks = await llmProvider.pickUpgrades({
+        ...agentInput,
+        image: await seen(),
+        fixedStyles: planned.map((p) => p.style.id),
+      });
+    }
+  } else {
+    const paid =
+      Boolean(source.artworkData) && !FREE_IMAGE_PROVIDERS.includes(imageEditProvider.name);
+
+    if (paid) {
+      if ((await paidUpgradeRounds(projectId)) >= config.UPGRADE_ROUNDS_PER_DESIGN) {
+        throw new BadRequestError(
+          `אפשר לקבל עד ${config.UPGRADE_ROUNDS_PER_DESIGN} סבבי שדרוג לכל עיצוב. אפשר לפתוח צ'אט חדש.`,
+        );
+      }
+
+      await assertImageBudget(userId, 3);
+    }
+
+    picks = await llmProvider.pickUpgrades({ ...agentInput, image: await seen() });
+
+    planned = resolvePicks(picks.map((p) => p.id)).map((style) => ({ style, reuse: null }));
   }
 
-  // The agent judges the design as the customer sees it, text included.
-  const seen = await renderPrint({
-    artwork: source.artworkData,
-    placement,
-    textLayers: source.textLayers,
-    printArea,
-  });
+  /** The text for one style: restyled, and placed where the agent suggested. */
+  const textFor = (style: UpgradeStyle) =>
+    applyTextLayout(
+      restyle(source.textLayers, style),
+      picks.find((p) => p.id === style.id)?.textLayout ?? [],
+    );
 
-  const styles = resolvePicks(
-    await llmProvider.pickUpgrades({
-      image: seen,
-      purpose: project.purpose,
-      options: UPGRADE_OPTIONS,
-    }),
-  );
-
-  const productImage = await loadProductImage(project.product.imageUrl);
-
-  // The three edits run side by side. One failure costs one preview, not all.
+  // The edits run side by side. One failure costs one preview, not all.
   const results = await Promise.allSettled(
-    styles.map(async (style) => {
-      let artwork: Buffer | null = null;
+    planned.map(async ({ style, reuse }) => {
+      let artwork: Buffer | null = reuse?.data ?? null;
+      let artworkAssetId = reuse?.assetId ?? null;
+      let provider = 'none';
 
-      if (source.artworkData) {
+      if (!reuse && source.artworkData) {
         const raw = await imageEditProvider.edit({
           image: source.artworkData,
-          prompt: buildUpgradePrompt(style),
+          prompt: buildUpgradePrompt(style, color),
           width: ARTWORK_SIZE,
           height: ARTWORK_SIZE,
         });
         artwork = await sharp(raw).trim().png().toBuffer();
+        artworkAssetId = (await storeAsset(userId, 'ARTWORK', `upgrade/${projectId}`, artwork)).id;
+        provider = imageEditProvider.name;
       }
+
+      const textLayers = textFor(style);
 
       const { mockup } = await composeDesign({
         artwork,
         placement,
-        textLayers: restyle(source.textLayers, style),
+        textLayers,
         printArea,
         productImage,
       });
 
-      const artworkAsset = artwork
-        ? await storeAsset(userId, 'ARTWORK', `upgrade/${projectId}`, artwork)
-        : null;
       const mockupAsset = await storeAsset(userId, 'MOCKUP', `upgrade/${projectId}`, mockup);
 
       return {
         style: style.id,
-        provider: artwork ? imageEditProvider.name : 'none',
-        artworkAssetId: artworkAsset?.id ?? null,
+        provider,
+        artworkAssetId,
         mockupAssetId: mockupAsset.id,
+        textLayers,
       };
     }),
   );
@@ -163,6 +269,8 @@ export async function createUpgradeRound(userId: string, projectId: string, vers
     throw new BadRequestError('לא הצלחנו להכין הצעות שדרוג. אפשר לנסות שוב.');
   }
 
+  const hasText = source.textLayers.length > 0;
+
   await prisma.$transaction(async (tx) => {
     const round = await tx.upgradeRound.create({
       data: { projectId, baseVersionId: source.id, previews: { create: previews } },
@@ -173,11 +281,22 @@ export async function createUpgradeRound(userId: string, projectId: string, vers
       data: {
         conversationId: project.conversation!.id,
         role: 'ASSISTANT',
-        content: 'הכנתי שלוש הצעות לשדרוג. הציור עצמו לא השתנה, רק המסגרת, האפקטים והטקסט. בחרו אחת, או הישארו עם המקור.',
+        content: hasText
+          ? 'הכנתי שלוש הצעות לשדרוג, כולל הטקסט. הציור עצמו לא השתנה. בחרו אחת, או הישארו עם הגרסה הזו.'
+          : 'הכנתי שלוש הצעות לשדרוג. הציור עצמו לא השתנה, רק המסגרת והאפקטים. בחרו אחת, או הישארו עם הגרסה הזו.',
         upgradeRoundId: round.id,
       },
     });
   });
+}
+
+/**
+ * The text exactly as the preview showed it. Previews made before the agent
+ * arranged text stored none, so those fall back to a plain restyle.
+ */
+function shownText(stored: unknown, base: TextLayer[], style: UpgradeStyle): TextLayer[] {
+  const layers = parseTextLayers(stored);
+  return layers.length === base.length ? layers : restyle(base, style);
 }
 
 /** Turns the picked preview into a version. Nothing is generated again. */
@@ -187,6 +306,7 @@ export async function selectUpgrade(userId: string, projectId: string, previewId
     select: {
       style: true,
       provider: true,
+      textLayers: true,
       artworkAssetId: true,
       artwork: { select: { storageKey: true } },
       round: { select: { baseVersionId: true } },
@@ -200,14 +320,18 @@ export async function selectUpgrade(userId: string, projectId: string, previewId
   }
 
   const source = await loadVersion(userId, projectId, preview.round.baseVersionId);
+  const project = await prisma.designProject.findFirst({
+    where: { id: projectId, userId },
+    select: { color: { select: { name: true, hex: true } }, product: { select: { colors: COLOR_FOR_PROMPT } } },
+  });
 
   return saveVersion({
     userId,
     projectId,
     brief: source.brief as DesignBrief,
-    textLayers: restyle(source.textLayers, style),
+    textLayers: shownText(preview.textLayers, source.textLayers, style),
     provider: preview.provider,
-    imagePrompt: buildUpgradePrompt(style),
+    imagePrompt: buildUpgradePrompt(style, project ? productColorOf(project) : null),
     artwork:
       preview.artwork && preview.artworkAssetId
         ? {

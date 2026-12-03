@@ -4,9 +4,10 @@
   min-height: calc(100vh - 76px);
 }
 
+/* The brief panel is hidden for now, so the chat takes the full width. */
 .designer-chat__layout {
   display: grid;
-  grid-template-columns: 1fr 300px;
+  grid-template-columns: 1fr;
   gap: 24px;
   align-items: start;
 }
@@ -155,6 +156,16 @@
   }
 }
 
+.bubble__design.is-current {
+  outline: 2px solid var(--brand-blue);
+  outline-offset: 2px;
+}
+
+.bubble__current {
+  color: var(--brand-blue-dark);
+  font-weight: 700;
+}
+
 /* ---------- path choices ---------- */
 .chat__choices {
   display: flex;
@@ -201,27 +212,63 @@
   gap: 6px;
   min-width: 0;
   padding: 6px;
-  border: 2px solid transparent;
   border-radius: var(--radius-sm);
   background: var(--white);
+}
+
+.upgrade__view {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: none;
   color: var(--ink);
   font-weight: 700;
   font-size: 0.8rem;
-  cursor: pointer;
+  cursor: zoom-in;
 }
 
-.upgrade img {
+.upgrade__view img {
   width: 100%;
   border-radius: 8px;
 }
 
-.upgrade:hover:not(:disabled) {
+.upgrade__view:hover,
+.upgrade__view:focus-visible {
   border-color: var(--brand-blue);
 }
 
-.upgrade:disabled {
-  opacity: 0.6;
+.upgrade__pick {
+  padding: 6px 10px;
+  border: none;
+  border-radius: 999px;
+  background: var(--brand-blue-dark);
+  color: var(--white);
+  font-weight: 700;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.upgrade__pick:hover:not(:disabled) {
+  background: var(--brand-blue);
+}
+
+.upgrade__pick:disabled {
+  opacity: 0.55;
   cursor: not-allowed;
+}
+
+/* ---------- enlarged upgrade preview ---------- */
+.viewer {
+  max-width: 720px;
+}
+
+.viewer__image {
+  display: block;
+  width: 100%;
+  margin: 14px 0 18px;
+  border-radius: var(--radius);
 }
 
 .bubble--typing .bubble__status {

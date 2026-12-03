@@ -133,3 +133,21 @@ a.navbar__cta {
   place-items: center;
   line-height: 1;
 }
+
+/* On a phone the signed-in area (greeting, orders, cart, sign out) is wider
+   than the screen, which pushed every page sideways. Let it wrap, and cut a
+   long email short instead. */
+@media (max-width: 720px) {
+  .navbar__account {
+    flex-shrink: 1;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    min-width: 0;
+  }
+
+  .navbar__user {
+    max-width: 45vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}

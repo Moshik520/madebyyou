@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
+  ApiError,
   fetchMe,
   login as loginRequest,
   register as registerRequest,
@@ -13,7 +14,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   // On first load: if a token is stored, ask the API who it belongs to.
-  // The token may be expired or the account deleted — the server decides.
+  // The token may be expired or the account deleted: the server decides.
   useEffect(() => {
     let cancelled = false;
 
@@ -24,8 +25,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           .then((data) => {
             if (!cancelled) setUser(data.user);
           })
-          .catch(() => {
-            clearToken();
+          .catch((err: unknown) => {
+            // Only the server saying the token is no good signs the user out.
+            // A dropped connection, a server error or a request cancelled by
+            // leaving the page says nothing about the token, so it is kept.
+            if (err instanceof ApiError && err.status === 401) clearToken();
           })
       : Promise.resolve();
 

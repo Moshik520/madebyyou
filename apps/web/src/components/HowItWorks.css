@@ -7,33 +7,115 @@
   margin: 44px 0 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-  gap: 24px;
+  gap: 28px;
 }
 
+/* One step per row: a large screenshot beside its text, sides alternating. */
 .how__card {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  align-items: center;
   background: var(--white);
   border-radius: var(--radius);
-  padding: 28px 24px;
+  overflow: hidden;
   box-shadow: var(--shadow-sm);
-  transition: transform 0.18s ease, box-shadow 0.18s ease;
 }
 
-.how__card:hover {
-  transform: translateY(-4px);
-  box-shadow: var(--shadow-lift);
+.how__card:nth-child(even) {
+  grid-template-columns: 2fr 3fr;
+}
+
+.how__card:nth-child(even) .how__shot {
+  order: 2;
+}
+
+/* A tinted backdrop the framed screenshot sits on. */
+.how__shot {
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  padding: 28px;
+  background: linear-gradient(135deg, #dbeaf7 0%, #eef5fb 100%);
+}
+
+.how__window {
+  width: 100%;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--white);
+  border: 1px solid rgba(18, 33, 46, 0.12);
+  box-shadow:
+    0 2px 4px rgba(18, 33, 46, 0.06),
+    0 14px 32px rgba(18, 33, 46, 0.14);
+}
+
+/* A browser's title bar with its three dots, drawn left to right like a real one. */
+.how__bar {
+  direction: ltr;
+  display: flex;
+  gap: 6px;
+  padding: 9px 12px;
+  background: #eef1f4;
+  border-bottom: 1px solid rgba(18, 33, 46, 0.08);
+}
+
+.how__bar span {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ff5f57;
+}
+
+.how__bar span:nth-child(2) {
+  background: #febc2e;
+}
+
+.how__bar span:nth-child(3) {
+  background: #28c840;
+}
+
+/* A screenshot of the real app for this step. */
+.how__image {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1100 / 500;
+  object-fit: cover;
+}
+
+.how__body {
+  padding: 28px 32px;
+}
+
+@media (max-width: 760px) {
+  .how__card,
+  .how__card:nth-child(even) {
+    grid-template-columns: 1fr;
+  }
+
+  .how__card:nth-child(even) .how__shot {
+    order: 0;
+  }
+
+  .how__shot {
+    padding: 16px;
+  }
+
+  .how__body {
+    padding: 22px 22px 26px;
+  }
 }
 
 .how__number {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
   background: var(--brand-yellow);
   font-weight: 800;
-  font-size: 1.15rem;
-  margin-bottom: 16px;
+  font-size: 1.05rem;
+  margin-bottom: 14px;
 }
 
 .how__title {

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth';
 import { useCart } from '../cart/useCart';
-import { ApiError, fetchProduct, type Product } from '../lib/api';
+import { ColorSwatches } from '../components/ColorSwatches';
+import { ApiError, designLink, fetchProduct, type Product } from '../lib/api';
 import './ProductPage.css';
 import { formatPrice } from '../lib/format';
 
@@ -11,6 +12,8 @@ export function ProductPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { addItem, busy } = useCart();
+  // The colour lives in the address, so a link from a card opens on it.
+  const [searchParams, setSearchParams] = useSearchParams();
 
   // The result is tagged with the slug it belongs to, so navigating to another
   // product shows a loading state without clearing anything up front.
@@ -23,6 +26,8 @@ export function ProductPage() {
   const current = loaded?.slug === slug ? loaded : null;
   const product = current?.product ?? null;
   const error = current?.error ?? null;
+  const color =
+    product?.colors.find((c) => c.id === searchParams.get('color')) ?? product?.colors[0] ?? null;
 
   useEffect(() => {
     if (!slug) return;
@@ -99,12 +104,25 @@ export function ProductPage() {
 
         <div className="product-page__grid">
           <div className="product-page__media">
-            <img src={product.imageUrl} alt={product.name} />
+            <img
+              src={color?.imageUrl ?? product.imageUrl}
+              alt={color ? `${product.name}, ${color.name}` : product.name}
+            />
           </div>
 
           <div className="product-page__info">
             <h1 className="product-page__name">{product.name}</h1>
             <p className="product-page__desc">{product.description}</p>
+
+            <ColorSwatches
+              colors={product.colors}
+              selectedId={color?.id ?? null}
+              size="large"
+              onSelect={(c) => setSearchParams({ color: c.id }, { replace: true })}
+            />
+            {color && product.colors.length > 1 && (
+              <p className="product-page__color">צבע: {color.name}</p>
+            )}
 
             <div className="product-page__price">
               {formatPrice(product.basePrice)}
@@ -127,7 +145,7 @@ export function ProductPage() {
               </button>
               <Link
                 className="btn btn--ghost"
-                to={`/products/${product.slug}/design`}
+                to={designLink(product.slug, color?.id ?? null)}
               >
                 התחילו לעצב
               </Link>

@@ -71,6 +71,8 @@ button {
 
 .section {
   padding-block: 72px;
+  /* The navbar is sticky, so a section scrolled to from a link stops below it. */
+  scroll-margin-top: 76px;
 }
 
 .section__title {

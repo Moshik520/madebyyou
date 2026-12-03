@@ -10,6 +10,7 @@ import { productsRouter } from './modules/products/products.routes.js';
 import { designProjectsRouter } from './modules/design-projects/design-projects.routes.js';
 import { cartRouter } from './modules/cart/cart.routes.js';
 import { ordersRouter } from './modules/orders/orders.routes.js';
+import { showcaseRouter } from './modules/showcase/showcase.routes.js';
 import { designAgentRouter } from './modules/design-agent/agent.routes.js';
 import { uploadsRouter } from './modules/uploads/uploads.routes.js';
 import { STORAGE_ROOT } from './providers/storage/local.provider.js';
@@ -63,6 +64,7 @@ export function createApp(): Express {
   app.use('/api/uploads', uploadsRouter);
   app.use('/api/cart', cartRouter);
   app.use('/api/orders', ordersRouter);
+  app.use('/api/showcase', showcaseRouter);
 
 
   app.use(notFoundHandler);

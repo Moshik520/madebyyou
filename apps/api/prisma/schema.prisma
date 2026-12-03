@@ -29,6 +29,7 @@ model User {
   cart           Cart?
   orders         Order[]
   assets         Asset[]
+  showcasePosts  ShowcasePost[]
 
   @@map("users")
 }
@@ -48,6 +49,7 @@ model Product {
   designProjects DesignProject[]
   cartItems      CartItem[]
   orderItems     OrderItem[]
+  colors         ProductColor[]
 
   @@map("products")
 }
@@ -97,6 +99,9 @@ model DesignProject {
   purposeCategory  PurposeCategory?
   mode             DesignMode?
   imageKind        ImageKind?
+  /// The product colour the design is shown and printed on. Null means the
+  /// product's own photo.
+  colorId          String?
   createdAt        DateTime            @default(now())
   updatedAt        DateTime            @updatedAt
 
@@ -107,6 +112,7 @@ model DesignProject {
   versions       DesignVersion[] @relation("ProjectVersions")
   currentVersion DesignVersion?  @relation("CurrentVersion", fields: [currentVersionId], references: [id], onDelete: SetNull)
   upgradeRounds  UpgradeRound[]
+  color          ProductColor?   @relation(fields: [colorId], references: [id], onDelete: SetNull)
 
   @@index([userId])
   @@index([productId])
@@ -180,6 +186,8 @@ model OrderItem {
 
   productName String
   productSlug String
+  /// Snapshot of the product colour, like the name, so the order keeps it.
+  colorName   String?
   imageUrl    String
   unitPrice   Decimal @db.Decimal(10, 2)
   quantity    Int
@@ -275,6 +283,8 @@ model DesignVersion {
   textLayers           Json     @default("[]")
   /// The upgrade style this version came from, if any.
   upgradeStyle         String?
+  /// The product colour this version was rendered on. The printer needs it.
+  colorId              String?
   createdAt            DateTime @default(now())
 
   project       DesignProject  @relation("ProjectVersions", fields: [projectId], references: [id], onDelete: Cascade)
@@ -284,7 +294,9 @@ model DesignVersion {
   messages      Message[]
   upgradeRounds UpgradeRound[]
   cartItems     CartItem[]
+  showcasePost  ShowcasePost?
   currentOf     DesignProject? @relation("CurrentVersion")
+  color         ProductColor?  @relation(fields: [colorId], references: [id], onDelete: SetNull)
 
   derivedFrom DesignVersion?  @relation("DerivedDesigns", fields: [derivedFromVersionId], references: [id], onDelete: SetNull)
   derivatives DesignVersion[] @relation("DerivedDesigns")
@@ -316,6 +328,8 @@ model UpgradePreview {
   roundId        String
   style          String
   provider       String
+  /// The text as it appears on this preview: restyled, and placed by the agent.
+  textLayers     Json     @default("[]")
   /// Null for a text-only design, which has no artwork to upgrade.
   artworkAssetId String?
   mockupAssetId  String
@@ -327,4 +341,44 @@ model UpgradePreview {
 
   @@index([roundId])
   @@map("upgrade_previews")
+}
+
+/// A colour a product comes in. Each colour has its own photo, framed exactly
+/// like the product's main photo, so the print area stays the same.
+model ProductColor {
+  id        String @id @default(uuid())
+  productId String
+  /// Shown to the customer, in Hebrew.
+  name      String
+  /// For the swatch.
+  hex       String
+  imageUrl  String
+  sortOrder Int    @default(0)
+
+  product        Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  designProjects DesignProject[]
+  designVersions DesignVersion[]
+
+  @@unique([productId, name])
+  @@map("product_colors")
+}
+
+/// A design a customer chose to show on the "our customers" page, with a few
+/// words about it. Published right away: only approved accounts can design at
+/// all. `hidden` lets an admin take a post down without deleting it.
+model ShowcasePost {
+  id              String   @id @default(uuid())
+  userId          String
+  designVersionId String   @unique
+  text            String
+  hidden          Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  designVersion DesignVersion @relation(fields: [designVersionId], references: [id], onDelete: Cascade)
+
+  @@index([hidden, createdAt])
+  @@index([userId])
+  @@map("showcase_posts")
 }

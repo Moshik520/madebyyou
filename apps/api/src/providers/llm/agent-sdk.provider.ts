@@ -96,6 +96,12 @@ export const agentSdkProvider: LLMProvider = {
   // The prompt-only interface cannot pass a picture, so locally these two fall
   // back to safe defaults. The API provider looks at the image.
   classifyImage: () => Promise.resolve('OTHER'),
+  // Keeps the text where the customer put it.
   pickUpgrades: (input) =>
-    Promise.resolve(input.options.slice(0, 3).map((option) => option.id)),
+    Promise.resolve(
+      (input.fixedStyles ?? input.options.slice(0, 3).map((option) => option.id)).map((id) => ({
+        id,
+        textLayout: [],
+      })),
+    ),
 };

@@ -120,3 +120,9 @@
     gap: 28px;
   }
 }
+
+.product-page__color {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 0.95rem;
+}

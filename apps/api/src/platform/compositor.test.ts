@@ -18,6 +18,8 @@ const layer: TextLayer = {
   x: 0.5,
   y: 0.5,
   size: 0.1,
+  effect: 'none',
+  effectColor: '#ffffff',
 };
 
 /** Counts pixels that are not fully transparent. */
@@ -61,6 +63,19 @@ describe('renderPrint', () => {
   });
 });
 
+describe('text effects', () => {
+  it.each(['outline', 'shadow', 'glow'] as const)('draws a %s around the letters', async (effect) => {
+    const plain = await renderPrint({ artwork: null, textLayers: [layer], printArea });
+    const styled = await renderPrint({
+      artwork: null,
+      textLayers: [{ ...layer, effect, effectColor: '#000000' }],
+      printArea,
+    });
+
+    expect(await inkedPixels(styled)).toBeGreaterThan(await inkedPixels(plain));
+  });
+});
+
 describe('renderMockup', () => {
   it('returns an image the size of the product photo', async () => {
     const productImage = await sharp({
@@ -79,5 +94,10 @@ describe('parseTextLayers', () => {
   it('drops a stored value that is not valid layers', () => {
     expect(parseTextLayers([{ content: 'x' }])).toEqual([]);
     expect(parseTextLayers([layer])).toEqual([layer]);
+  });
+
+  it('reads layers saved before effects existed as having none', () => {
+    const { effect: _effect, effectColor: _color, ...old } = layer;
+    expect(parseTextLayers([old])).toEqual([layer]);
   });
 });

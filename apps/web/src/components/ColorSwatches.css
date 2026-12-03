@@ -1,0 +1,40 @@
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.swatch {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  /* A light swatch would vanish on a white card without its own edge. */
+  border: 1px solid rgba(18, 33, 46, 0.25);
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+
+.swatches--large .swatch {
+  width: 30px;
+  height: 30px;
+}
+
+.swatch:hover:not(:disabled) {
+  transform: scale(1.1);
+}
+
+.swatch.is-active {
+  outline: 2px solid var(--brand-blue-dark);
+  outline-offset: 2px;
+}
+
+.swatch:focus-visible {
+  outline: 3px solid var(--brand-blue-dark);
+  outline-offset: 2px;
+}
+
+.swatch:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}

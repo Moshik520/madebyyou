@@ -1,10 +1,11 @@
+import { printedOnLine, type ProductColor } from '../../platform/product-color.js';
 import type { DesignBrief, ImageKind } from '../llm/types.js';
 
 /**
  * Brief -> prompt. Deterministic: the same brief always produces the same
  * string, so two versions can be compared and a result can be reproduced.
  */
-export function buildImagePrompt(brief: DesignBrief): string {
+export function buildImagePrompt(brief: DesignBrief, color: ProductColor | null = null): string {
   const parts: string[] = [];
 
   if (brief.subject) parts.push(brief.subject);
@@ -18,9 +19,12 @@ export function buildImagePrompt(brief: DesignBrief): string {
   parts.push('transparent background');
   parts.push('no text');
 
-  const prompt = parts.join(', ');
+  let prompt = parts.join(', ');
 
-  return brief.negative ? `${prompt}. Avoid: ${brief.negative}` : prompt;
+  if (brief.negative) prompt += `. Avoid: ${brief.negative}`;
+
+  const on = printedOnLine(color);
+  return on ? `${prompt}. ${on}` : prompt;
 }
 
 /**
@@ -66,7 +70,11 @@ function editOpening(kind: ImageKind, subject: string): string[] {
 }
 
 /** Prompt for the image-to-image path. */
-export function buildEditPrompt(brief: DesignBrief, kind: ImageKind = 'OTHER'): string {
+export function buildEditPrompt(
+  brief: DesignBrief,
+  kind: ImageKind = 'OTHER',
+  color: ProductColor | null = null,
+): string {
   const parts = editOpening(kind, brief.subject ?? 'an illustration');
 
   if (brief.style) parts.push(`Art style: ${brief.style}.`);
@@ -85,6 +93,9 @@ export function buildEditPrompt(brief: DesignBrief, kind: ImageKind = 'OTHER'): 
   );
 
   if (brief.negative) parts.push(`Also avoid: ${brief.negative}.`);
+
+  const on = printedOnLine(color, kind === 'LOGO');
+  if (on) parts.push(on);
 
   return parts.join(' ');
 }

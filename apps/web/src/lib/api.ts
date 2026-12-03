@@ -48,6 +48,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 /* ---------- Products ---------- */
 
+/** A colour a product comes in, with its own photo. */
+export type ProductColor = {
+  id: string;
+  name: string;
+  hex: string;
+  imageUrl: string;
+};
+
 export type Product = {
   id: string;
   slug: string;
@@ -56,7 +64,13 @@ export type Product = {
   /** Decimal string, e.g. "24.90" — never a JS number. */
   basePrice: string;
   imageUrl: string;
+  colors: ProductColor[];
 };
+
+/** The link that starts a design, carrying the chosen colour. */
+export function designLink(slug: string, colorId: string | null): string {
+  return colorId ? `/products/${slug}/design?color=${colorId}` : `/products/${slug}/design`;
+}
 
 export function fetchProducts(): Promise<{ products: Product[] }> {
   return request('/products');
@@ -170,6 +184,7 @@ export type OrderItem = {
   productId: string;
   productName: string;
   productSlug: string;
+  colorName: string | null;
   imageUrl: string;
   unitPrice: string;
   quantity: number;
@@ -271,7 +286,12 @@ export type TextLayer = {
   y: number;
   /** Font size as a fraction of the print area's height. */
   size: number;
+  /** Makes the text stand out from the picture behind it. */
+  effect: TextEffect;
+  effectColor: string;
 };
+
+export type TextEffect = 'none' | 'outline' | 'shadow' | 'glow';
 
 export type DesignMode = 'GENERATE' | 'UPLOAD' | 'TEXT';
 export type SourceAction = 'TRANSFORM' | 'TEXT' | 'AS_IS';
@@ -283,23 +303,38 @@ export type DesignProject = {
   status: string;
   createdAt: string;
   updatedAt: string;
+  colorId: string | null;
   product: {
     id: string;
     slug: string;
     name: string;
     imageUrl: string;
     printArea: PrintArea;
+    colors: ProductColor[];
   };
 };
 
+/** The photo the design sits on: the chosen colour's, or the product's own. */
+export function projectPhoto(project: DesignProject): string {
+  return (
+    project.product.colors.find((c) => c.id === project.colorId)?.imageUrl ??
+    project.product.imageUrl
+  );
+}
+
 export function createDesignProject(
   productId: string,
-  title?: string,
+  colorId?: string | null,
 ): Promise<{ project: DesignProject }> {
   return request('/design-projects', {
     method: 'POST',
-    body: JSON.stringify(title ? { productId, title } : { productId }),
+    body: JSON.stringify(colorId ? { productId, colorId } : { productId }),
   });
+}
+
+/** Puts the design on another colour of the product. */
+export function chooseProductColor(projectId: string, colorId: string): Promise<ChatUpdate> {
+  return post(`/design-projects/${projectId}/color`, { colorId });
 }
 
 export function fetchDesignProject(
@@ -378,22 +413,15 @@ export function chooseSourceAction(
   return post(`/design-projects/${projectId}/source-action`, { action });
 }
 
-export function placeDesignVersion(
+/** One save from the editor: the picture's place and size, and the text. */
+export function saveDesignEdit(
   projectId: string,
   versionId: string,
-  placement: Placement,
+  edit: { placement: Placement; layers: TextLayer[] },
 ): Promise<ChatUpdate> {
-  return post(`/design-projects/${projectId}/versions/${versionId}/placement`, placement);
-}
-
-export function saveTextLayers(
-  projectId: string,
-  versionId: string,
-  layers: TextLayer[],
-): Promise<ChatUpdate> {
-  return request(`/design-projects/${projectId}/versions/${versionId}/text`, {
+  return request(`/design-projects/${projectId}/versions/${versionId}/design`, {
     method: 'PUT',
-    body: JSON.stringify({ layers }),
+    body: JSON.stringify(edit),
   });
 }
 
@@ -403,6 +431,11 @@ export function requestUpgrades(projectId: string, versionId: string): Promise<C
 
 export function selectUpgrade(projectId: string, previewId: string): Promise<ChatUpdate> {
   return post(`/design-projects/${projectId}/upgrades/${previewId}/select`);
+}
+
+/** Carry on from an earlier version. */
+export function returnToVersion(projectId: string, versionId: string): Promise<ChatUpdate> {
+  return post(`/design-projects/${projectId}/versions/${versionId}/current`);
 }
 
 export type UploadedAsset = {
@@ -438,4 +471,41 @@ export async function uploadImage(file: File): Promise<{ asset: UploadedAsset }>
   }
 
   return payload as { asset: UploadedAsset };
+}
+
+/* ---------- Our customers ---------- */
+
+/** A design a customer shared on the "our customers" page. */
+export type ShowcasePost = {
+  id: string;
+  designVersionId: string;
+  text: string;
+  /** First name only, or null when the customer gave none. */
+  authorName: string | null;
+  productName: string;
+  productSlug: string;
+  imageUrl: string | null;
+  createdAt: string;
+};
+
+export const SHOWCASE_TEXT_MAX = 280;
+
+export function fetchShowcase(): Promise<{ posts: ShowcasePost[] }> {
+  return request('/showcase');
+}
+
+export function fetchMyShowcase(): Promise<{ posts: ShowcasePost[] }> {
+  return request('/showcase/mine');
+}
+
+/** Shares a version, or updates the words on it if it is already shared. */
+export function shareDesign(versionId: string, text: string): Promise<{ post: ShowcasePost }> {
+  return request(`/showcase/versions/${versionId}`, {
+    method: 'PUT',
+    body: JSON.stringify({ text }),
+  });
+}
+
+export function deleteShowcasePost(postId: string): Promise<null> {
+  return request(`/showcase/${postId}`, { method: 'DELETE' });
 }

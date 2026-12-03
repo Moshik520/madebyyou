@@ -5,7 +5,8 @@ import { logger } from '../../platform/logger.js';
 import { prisma } from '../../platform/prisma.js';
 import { assertUnderDailyLimit, dayAgo } from '../../providers/access.js';
 import { isPaidLlm, llmProvider } from '../../providers/llm/index.js';
-import { buildSystemPrompt } from '../../providers/llm/system-prompt.js';
+import { productColorOf } from '../../platform/product-color.js';
+import { buildSystemPrompt, type ProductContext } from '../../providers/llm/system-prompt.js';
 import {
   designBriefSchema,
   emptyBrief,
@@ -13,14 +14,19 @@ import {
   type DesignBrief,
 } from '../../providers/llm/types.js';
 import { localStorageProvider } from '../../providers/storage/local.provider.js';
+import type { TextLayer } from '../../platform/compositor.js';
 import {
+  COLOR_FOR_PROMPT,
   createDesignVersion,
   createTextOnlyVersion,
+  deriveVersion,
   toVersionDto,
   versionSelect,
   type VersionDto,
 } from './design-pipeline.js';
 import { upgradeStyle } from './upgrade-catalog.js';
+import { paidUpgradeRounds, selectUpgrade } from './upgrades.service.js';
+import type { Placement } from '../../providers/llm/types.js';
 
 const HISTORY_LIMIT = 30;
 
@@ -48,9 +54,19 @@ const projectSelect = {
   purposeCategory: true,
   imageKind: true,
   sourceAssetId: true,
-  product: { select: { name: true, description: true } },
+  color: { select: { name: true, hex: true } },
+  product: { select: { name: true, description: true, colors: COLOR_FOR_PROMPT } },
   conversation: { select: { id: true } },
 } as const;
+
+/** The product as the agent sees it, with the colour the design sits on. */
+function productContext(project: Project): ProductContext {
+  return {
+    name: project.product.name,
+    description: project.product.description,
+    color: productColorOf(project),
+  };
+}
 
 async function loadProject(userId: string, projectId: string) {
   const project = await prisma.designProject.findFirst({
@@ -136,7 +152,6 @@ export async function getConversation(userId: string, projectId: string) {
           },
         },
       },
-      _count: { select: { upgradeRounds: true } },
     },
   });
 
@@ -145,6 +160,7 @@ export async function getConversation(userId: string, projectId: string) {
   }
 
   const brief = parseBrief(project.brief);
+  const paidRounds = await paidUpgradeRounds(projectId);
 
   return {
     brief,
@@ -160,10 +176,7 @@ export async function getConversation(userId: string, projectId: string) {
         }
       : null,
     fontOptions: fontOptionsFor(project.purposeCategory),
-    upgradeRoundsLeft: Math.max(
-      0,
-      config.UPGRADE_ROUNDS_PER_DESIGN - project._count.upgradeRounds,
-    ),
+    upgradeRoundsLeft: Math.max(0, config.UPGRADE_ROUNDS_PER_DESIGN - paidRounds),
     messages: project.conversation?.messages ?? [],
     versions: project.versions.map(toVersionDto),
     upgradeRounds: project.upgradeRounds.map((round) => ({
@@ -185,7 +198,7 @@ export async function getConversation(userId: string, projectId: string) {
  * design. Nothing is generated yet; the next step is choosing a path.
  */
 async function runIntake(userId: string, project: Project, content: string) {
-  const intake = await llmProvider.runIntake({ product: project.product, userMessage: content });
+  const intake = await llmProvider.runIntake({ product: productContext(project), userMessage: content });
   const conversationId = await conversationOf(project);
 
   await prisma.designProject.update({
@@ -230,7 +243,7 @@ async function runDesignTurn(
   ]);
 
   const turn: AgentTurn = await llmProvider.runTurn({
-    systemPrompt: buildSystemPrompt(project.product),
+    systemPrompt: buildSystemPrompt(productContext(project)),
     history: recent.reverse(),
     brief,
     purpose: project.purpose,
@@ -467,3 +480,106 @@ export async function chooseSourceAction(
     openTextEditorFor: action === 'TEXT' ? version.id : undefined,
   };
 }
+
+/**
+ * Every change to a design is a new version and a new message, so the chat
+ * reads as a history: earlier versions stay where they were, and the customer
+ * can scroll back and pick one again.
+ */
+async function announce(userId: string, projectId: string, content: string, versionId: string) {
+  const project = await loadProject(userId, projectId);
+
+  await addMessages(await conversationOf(project), [
+    { role: 'ASSISTANT', content, designVersionId: versionId },
+  ]);
+}
+
+/** One save from the editor: the picture's place and size, and the text. */
+export async function editDesign(
+  userId: string,
+  projectId: string,
+  versionId: string,
+  edit: { placement: Placement; layers: TextLayer[] },
+) {
+  const version = await deriveVersion({
+    userId,
+    projectId,
+    versionId,
+    placement: edit.placement,
+    textLayers: edit.layers,
+  });
+
+  await announce(userId, projectId, 'עדכנתי את העיצוב.', version.id);
+}
+
+export async function chooseUpgrade(userId: string, projectId: string, previewId: string) {
+  const version = await selectUpgrade(userId, projectId, previewId);
+  const label = version.upgradeStyle ? upgradeStyle(version.upgradeStyle)?.label : null;
+
+  await announce(
+    userId,
+    projectId,
+    label ? `הנה העיצוב בסגנון "${label}".` : 'הנה העיצוב המשודרג.',
+    version.id,
+  );
+}
+
+/**
+ * Picks an earlier version to carry on from. Its brief becomes the project's
+ * again, so the next request to the agent starts from that design.
+ */
+export async function returnToVersion(userId: string, projectId: string, versionId: string) {
+  const version = await prisma.designVersion.findFirst({
+    where: { id: versionId, projectId, project: { userId } },
+    select: { id: true, versionNumber: true, brief: true },
+  });
+
+  if (!version) {
+    throw new NotFoundError('Design version not found');
+  }
+
+  await prisma.designProject.update({
+    where: { id: projectId },
+    data: { currentVersionId: version.id, brief: version.brief ?? undefined },
+  });
+
+  await announce(
+    userId,
+    projectId,
+    `חזרנו לגרסה ${version.versionNumber}. אפשר להמשיך ממנה.`,
+    version.id,
+  );
+}
+
+/**
+ * Puts the design on another colour of the product. The current version is
+ * re-rendered on the new photo as a new version, with no model call, and the
+ * chat says so.
+ */
+export async function chooseColor(userId: string, projectId: string, colorId: string) {
+  const project = await prisma.designProject.findFirst({
+    where: { id: projectId, userId },
+    select: {
+      currentVersionId: true,
+      product: { select: { colors: { select: { id: true, name: true } } } },
+    },
+  });
+
+  if (!project) {
+    throw new NotFoundError('Design project not found');
+  }
+
+  const color = project.product.colors.find((c) => c.id === colorId);
+
+  if (!color) {
+    throw new BadRequestError('Unknown colour for this product');
+  }
+
+  await prisma.designProject.update({ where: { id: projectId }, data: { colorId } });
+
+  if (project.currentVersionId) {
+    const version = await deriveVersion({ userId, projectId, versionId: project.currentVersionId });
+    await announce(userId, projectId, `החלפתי את הצבע ל${color.name}.`, version.id);
+  }
+}
+

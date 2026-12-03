@@ -1,4 +1,33 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { prisma } from '../src/platform/prisma.js';
+
+/**
+ * The colours each product comes in. A colour is seeded only when its photo is
+ * in assets/products, so a new colour is added by dropping in a photo framed
+ * like the main one (same print area) and running the seed again.
+ */
+const colors: Record<string, { name: string; hex: string; file: string }[]> = {
+  'ceramic-mug': [
+    { name: 'שחור', hex: '#1d1d1f', file: 'ceramic-mug.png' },
+    { name: 'לבן', hex: '#f5f5f2', file: 'ceramic-mug-white.png' },
+  ],
+  'steel-bottle': [
+    { name: 'שחור', hex: '#1d1d1f', file: 'steel-bottle.png' },
+    { name: 'לבן', hex: '#f5f5f2', file: 'steel-bottle-white.png' },
+  ],
+  'mouse-pad': [
+    { name: 'שחור', hex: '#1d1d1f', file: 'mousepad.png' },
+    { name: 'לבן', hex: '#f5f5f2', file: 'mousepad-white.png' },
+  ],
+  'classic-tee': [
+    { name: 'שחור', hex: '#1d1d1f', file: 'classic-tee.png' },
+    { name: 'לבן', hex: '#f5f5f2', file: 'classic-tee-white.png' },
+  ],
+};
+
+const photoExists = (file: string) =>
+  existsSync(resolve(process.cwd(), 'assets', 'products', file));
 
 const products = [
     {
@@ -7,17 +36,17 @@ const products = [
     description: '100% combed cotton, unisex fit. Soft, durable, everyday wear.',
     basePrice: '24.90',
     imageUrl: '/assets/products/classic-tee.png',
-    printArea: { x: 338, y: 510, width: 340, height: 420, shape: 'rect' },
+    printArea: { x: 300, y: 470, width: 420, height: 560, shape: 'rect' },
     isActive: false,
   },
   {
     slug: 'steel-bottle',
     name: 'Steel Bottle 500ml',
     description:
-      'Matte black insulated stainless steel bottle. Keeps drinks cold for 24 hours.',
+      'Matte insulated stainless steel bottle. Keeps drinks cold for 24 hours.',
     basePrice: '39.00',
     imageUrl: '/assets/products/steel-bottle.png',
-    printArea: { x: 500, y: 670, width: 150, height: 250, shape: 'wrap' },
+    printArea: { x: 470, y: 580, width: 210, height: 500, shape: 'wrap' },
     isActive: true,
   },
   {
@@ -33,10 +62,22 @@ const products = [
     slug: 'ceramic-mug',
     name: 'Ceramic Mug 11oz',
     description:
-      'Matte black ceramic mug, 11oz. Dishwasher and microwave safe.',
+      'Matte ceramic mug, 11oz. Dishwasher and microwave safe.',
     basePrice: '14.50',
     imageUrl: '/assets/products/ceramic-mug.png',
-    printArea: { x: 392, y: 610, width: 270, height: 230, shape: 'wrap' },
+    printArea: { x: 310, y: 480, width: 440, height: 460, shape: 'wrap' },
+    isActive: true,
+  },
+  {
+    slug: 'mouse-pad',
+    name: 'Mouse Pad',
+    description:
+      'Fabric-top mouse pad with stitched edges and a non-slip rubber base, 25 x 16 cm.',
+    basePrice: '24.90',
+    imageUrl: '/assets/products/mousepad.png',
+    // Inside the stitched edge, kept clear of the rounded corners. Shot from
+    // straight above, so the print is a flat rectangle like on the real pad.
+    printArea: { x: 168, y: 456, width: 785, height: 490, shape: 'rect' },
     isActive: true,
   },
   {
@@ -52,11 +93,28 @@ const products = [
 
 async function main() {
   for (const product of products) {
-    await prisma.product.upsert({
+    const saved = await prisma.product.upsert({
       where: { slug: product.slug },
       update: product,
       create: product,
+      select: { id: true },
     });
+
+    const available = (colors[product.slug] ?? []).filter((c) => photoExists(c.file));
+
+    for (const [index, color] of available.entries()) {
+      const data = {
+        hex: color.hex,
+        imageUrl: `/assets/products/${color.file}`,
+        sortOrder: index,
+      };
+
+      await prisma.productColor.upsert({
+        where: { productId_name: { productId: saved.id, name: color.name } },
+        update: data,
+        create: { ...data, productId: saved.id, name: color.name },
+      });
+    }
   }
 
   console.log(`Seeded ${products.length} products`);

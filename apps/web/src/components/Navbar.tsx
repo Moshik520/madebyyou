@@ -9,6 +9,7 @@ const links = [
   { label: 'דף הבית', to: '/' },
   { label: 'מוצרים', to: '/#products' },
   { label: 'איך זה עובד', to: '/#how' },
+  { label: 'הלקוחות שלנו', to: '/customers' },
 ];
 
 export function Navbar() {

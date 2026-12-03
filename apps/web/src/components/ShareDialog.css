@@ -1,0 +1,59 @@
+.share {
+  max-width: 520px;
+}
+
+.share__image {
+  display: block;
+  width: 100%;
+  /* Small enough that the text box and buttons stay on screen. */
+  max-height: 34vh;
+  object-fit: contain;
+  margin: 14px 0 16px;
+  border-radius: var(--radius);
+  background: #dceaf7;
+}
+
+.share__label {
+  display: block;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.share__text {
+  width: 100%;
+  resize: vertical;
+  padding: 12px 14px;
+  font: inherit;
+  line-height: 1.6;
+  border: 1px solid rgba(18, 33, 46, 0.2);
+  border-radius: var(--radius);
+}
+
+.share__text:focus-visible {
+  outline: 3px solid var(--brand-blue-dark);
+  outline-offset: 1px;
+}
+
+.share__hint {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 6px 0 16px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.share__count {
+  direction: ltr;
+  flex-shrink: 0;
+}
+
+.share__error {
+  margin: 0 0 12px;
+  color: #b3261e;
+}
+
+.share__done p {
+  margin: 0 0 16px;
+  line-height: 1.6;
+}

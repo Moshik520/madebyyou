@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth';
 import { createDesignProject } from '../lib/api';
 
@@ -10,6 +10,8 @@ import { createDesignProject } from '../lib/api';
  */
 export function DesignerStartPage() {
   const { slug } = useParams<{ slug: string }>();
+  const [searchParams] = useSearchParams();
+  const colorId = searchParams.get('color');
   const { user, loading } = useAuth();
   const navigate = useNavigate();
 
@@ -24,12 +26,12 @@ export function DesignerStartPage() {
     if (started.current) return;
     started.current = true;
 
-    createDesignProject(slug)
+    createDesignProject(slug, colorId)
       .then((data) => navigate(`/design/${data.project.id}`, { replace: true }))
       .catch((err: unknown) => {
         setError(err instanceof Error ? err.message : 'לא הצלחנו לפתוח עיצוב');
       });
-  }, [loading, user, slug, navigate]);
+  }, [loading, user, slug, colorId, navigate]);
 
   if (loading) return null;
 

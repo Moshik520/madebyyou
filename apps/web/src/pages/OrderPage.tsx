@@ -99,7 +99,10 @@ export function OrderPage() {
               <img src={item.imageUrl} alt={item.productName} />
 
               <div className="order-line__info">
-                <span className="order-line__name">{item.productName}</span>
+                <span className="order-line__name">
+                  {item.productName}
+                  {item.colorName && ` · ${item.colorName}`}
+                </span>
                 <span className="order-line__unit">
                   {formatPrice(item.unitPrice)} × {item.quantity}
                 </span>

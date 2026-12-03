@@ -2,21 +2,24 @@ import type { Request, Response } from 'express';
 import { BadRequestError, UnauthorizedError } from '../../platform/errors.js';
 import {
   attachSourceSchema,
+  chooseColorSchema,
   chooseModeSchema,
-  placeVersionSchema,
+  designEditSchema,
   sendMessageSchema,
   sourceActionSchema,
-  textLayersBodySchema,
 } from './agent.schema.js';
 import {
   attachSource,
+  chooseColor,
   chooseMode,
   chooseSourceAction,
+  chooseUpgrade,
+  editDesign,
   getConversation,
+  returnToVersion,
   sendMessage,
 } from './agent.service.js';
-import { deriveVersion } from './design-pipeline.js';
-import { createUpgradeRound, selectUpgrade } from './upgrades.service.js';
+import { createUpgradeRound } from './upgrades.service.js';
 
 function requireUserId(req: Request): string {
   if (!req.userId) throw new UnauthorizedError();
@@ -79,28 +82,15 @@ export async function postSourceAction(req: Request, res: Response): Promise<voi
   await respond(req, res, result, 201);
 }
 
-export async function placeVersion(req: Request, res: Response): Promise<void> {
-  const placement = placeVersionSchema.parse(req.body);
+export async function putDesign(req: Request, res: Response): Promise<void> {
+  const edit = designEditSchema.parse(req.body);
 
-  await deriveVersion({
-    userId: requireUserId(req),
-    projectId: requireParam(req, 'projectId'),
-    versionId: requireParam(req, 'versionId'),
-    placement,
-  });
-
-  await respond(req, res, {}, 201);
-}
-
-export async function putText(req: Request, res: Response): Promise<void> {
-  const { layers } = textLayersBodySchema.parse(req.body);
-
-  await deriveVersion({
-    userId: requireUserId(req),
-    projectId: requireParam(req, 'projectId'),
-    versionId: requireParam(req, 'versionId'),
-    textLayers: layers,
-  });
+  await editDesign(
+    requireUserId(req),
+    requireParam(req, 'projectId'),
+    requireParam(req, 'versionId'),
+    edit,
+  );
 
   await respond(req, res, {}, 201);
 }
@@ -116,7 +106,7 @@ export async function postUpgrades(req: Request, res: Response): Promise<void> {
 }
 
 export async function postSelectUpgrade(req: Request, res: Response): Promise<void> {
-  await selectUpgrade(
+  await chooseUpgrade(
     requireUserId(req),
     requireParam(req, 'projectId'),
     requireParam(req, 'previewId'),
@@ -124,3 +114,20 @@ export async function postSelectUpgrade(req: Request, res: Response): Promise<vo
 
   await respond(req, res, {}, 201);
 }
+
+export async function postCurrentVersion(req: Request, res: Response): Promise<void> {
+  await returnToVersion(
+    requireUserId(req),
+    requireParam(req, 'projectId'),
+    requireParam(req, 'versionId'),
+  );
+
+  await respond(req, res, {}, 201);
+}
+
+export async function postColor(req: Request, res: Response): Promise<void> {
+  const { colorId } = chooseColorSchema.parse(req.body);
+  await chooseColor(requireUserId(req), requireParam(req, 'projectId'), colorId);
+  await respond(req, res, {}, 201);
+}
+

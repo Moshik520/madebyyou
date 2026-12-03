@@ -45,7 +45,15 @@ export const textLayerSchema = z.object({
   y: z.number().min(0).max(1),
   /** Font size as a fraction of the print area's height. */
   size: z.number().min(0.03).max(0.5),
+  /** Makes the text stand out from the picture behind it. */
+  effect: z.enum(['none', 'outline', 'shadow', 'glow']).default('none'),
+  effectColor: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .default('#ffffff'),
 });
+
+export type TextEffect = TextLayer['effect'];
 
 export type TextLayer = z.infer<typeof textLayerSchema>;
 
@@ -94,7 +102,7 @@ async function renderText(layer: TextLayer, canvasHeight: number): Promise<Buffe
   const fitsWidth = Math.floor(MAX_TEXT_WIDTH / (layer.content.length * 0.8));
   const fontPx = Math.max(8, Math.min(Math.round(layer.size * canvasHeight), fitsWidth));
 
-  return sharp({
+  const text = await sharp({
     text: {
       text: `<span foreground="${layer.color}">${escapeMarkup(layer.content)}</span>`,
       font: `${FONTS[layer.font].family} ${fontPx}px`,
@@ -103,6 +111,93 @@ async function renderText(layer: TextLayer, canvasHeight: number): Promise<Buffe
       dpi: 72,
     },
   })
+    .png()
+    .toBuffer();
+
+  return layer.effect === 'none' ? text : withEffect(text, layer, fontPx);
+}
+
+const TRANSPARENT = { r: 0, g: 0, b: 0, alpha: 0 };
+
+/**
+ * Draws an outline, a shadow or a glow behind the text. The effect is built
+ * from the text's own shape (its alpha channel), grown or blurred and filled
+ * with the effect colour, so it hugs every letter in any font.
+ */
+async function withEffect(text: Buffer, layer: TextLayer, fontPx: number): Promise<Buffer> {
+  // Room around the letters for the effect to spread into. Equal on all sides,
+  // so the text's centre does not move.
+  const pad = Math.ceil(fontPx * 0.25);
+  const padded = await sharp(text)
+    .extend({ top: pad, bottom: pad, left: pad, right: pad, background: TRANSPARENT })
+    .png()
+    .toBuffer();
+
+  const { data: mask, info } = await sharp(padded)
+    .extractChannel('alpha')
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const { width, height } = info;
+
+  /** The letters' shape filled with the effect colour, at a given strength. */
+  const fill = (opacity: number) => {
+    const alpha = opacity === 1 ? mask : Buffer.from(mask.map((v) => Math.round(v * opacity)));
+
+    return sharp({ create: { width, height, channels: 3, background: layer.effectColor } })
+      .joinChannel(alpha, { raw: { width, height, channels: 1 } })
+      .png()
+      .toBuffer();
+  };
+
+  /**
+   * The letters grown by `radius`: copies of their shape laid around a circle.
+   * This hugs every letter in any font, where sharp's morphology operators
+   * treat a light shape on a dark background the wrong way round.
+   */
+  const grown = async (radius: number) => {
+    const shape = await fill(1);
+    const steps = 16;
+    const copies = Array.from({ length: steps }, (_, i) => {
+      const angle = (i / steps) * Math.PI * 2;
+      return {
+        input: shape,
+        left: Math.round(Math.cos(angle) * radius),
+        top: Math.round(Math.sin(angle) * radius),
+      };
+    });
+
+    return sharp({ create: { width, height, channels: 4, background: TRANSPARENT } })
+      .composite([...copies, { input: shape, left: 0, top: 0 }])
+      .png()
+      .toBuffer();
+  };
+
+  let effect: Buffer;
+  let offset = { left: 0, top: 0 };
+
+  switch (layer.effect) {
+    case 'outline':
+      effect = await grown(Math.max(1, Math.round(fontPx * 0.06)));
+      break;
+    case 'glow':
+      effect = await sharp(await grown(Math.max(1, Math.round(fontPx * 0.05))))
+        .blur(Math.max(0.5, fontPx * 0.09))
+        .png()
+        .toBuffer();
+      break;
+    default:
+      effect = await sharp(await fill(0.55))
+        .blur(Math.max(0.5, fontPx * 0.04))
+        .png()
+        .toBuffer();
+      offset = { left: Math.round(fontPx * 0.05), top: Math.round(fontPx * 0.06) };
+  }
+
+  return sharp({ create: { width, height, channels: 4, background: TRANSPARENT } })
+    .composite([
+      { input: effect, left: offset.left, top: offset.top },
+      { input: padded, left: 0, top: 0 },
+    ])
     .png()
     .toBuffer();
 }
@@ -143,17 +238,18 @@ export async function renderPrint(input: {
     };
 
     // Fit, never crop: a logo with its edges cut off is worse than a small one.
+    // Fitted 'inside' rather than padded to the box, so the edges that are kept
+    // inside the print area are the picture's own: a tall picture in a wide
+    // area can still slide sideways at full size.
     const fitted = await sharp(input.artwork)
-      .resize(box.width, box.height, {
-        fit: 'contain',
-        background: { r: 0, g: 0, b: 0, alpha: 0 },
-      })
+      .resize(box.width, box.height, { fit: 'inside' })
       .png()
       .toBuffer();
+    const fittedMeta = await sharp(fitted).metadata();
 
     layers.push({
       input: fitted,
-      ...centredWithin(canvas, box, {
+      ...centredWithin(canvas, { width: fittedMeta.width ?? 0, height: fittedMeta.height ?? 0 }, {
         x: placement.x * canvas.width,
         y: placement.y * canvas.height,
       }),

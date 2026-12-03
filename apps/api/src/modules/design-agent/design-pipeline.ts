@@ -32,6 +32,14 @@ import {
   type Placement,
 } from '../../providers/llm/types.js';
 import { localStorageProvider } from '../../providers/storage/local.provider.js';
+import { productColorOf } from '../../platform/product-color.js';
+
+/** The product's first colour, the fallback when the customer picked none. */
+export const COLOR_FOR_PROMPT = {
+  select: { name: true, hex: true },
+  orderBy: { sortOrder: 'asc' },
+  take: 1,
+} as const;
 
 const ARTWORK_SIZE = 1024;
 
@@ -109,6 +117,18 @@ function assertGeneratable(brief: DesignBrief, hasSourceImage: boolean): void {
   if (brief.artworkSource !== 'GENERATE' && !hasSourceImage) {
     throw new BadRequestError('צריך להעלות תמונה כדי להמשיך');
   }
+}
+
+/**
+ * The photo a design is drawn on: the chosen colour's, or the product's own
+ * when no colour was picked. Every colour's photo is framed like the main one,
+ * so the print area is the same for all of them.
+ */
+export function productPhotoOf(project: {
+  product: { imageUrl: string };
+  color: { imageUrl: string } | null;
+}): string {
+  return project.color?.imageUrl ?? project.product.imageUrl;
 }
 
 export async function loadProductImage(imageUrl: string): Promise<Buffer> {
@@ -241,7 +261,11 @@ export async function saveVersion(input: {
 
   const project = await prisma.designProject.findFirst({
     where: { id: projectId, userId },
-    select: { product: { select: { imageUrl: true, printArea: true } } },
+    select: {
+      colorId: true,
+      color: { select: { imageUrl: true } },
+      product: { select: { imageUrl: true, printArea: true } },
+    },
   });
 
   if (!project) {
@@ -253,7 +277,7 @@ export async function saveVersion(input: {
     placement: input.brief.placement,
     textLayers: input.textLayers,
     printArea: parsePrintArea(project.product.printArea),
-    productImage: await loadProductImage(project.product.imageUrl),
+    productImage: await loadProductImage(productPhotoOf(project)),
   });
 
   const newArtwork =
@@ -289,6 +313,7 @@ export async function saveVersion(input: {
         provider: input.provider,
         textLayers: input.textLayers,
         upgradeStyle: input.upgradeStyle ?? null,
+        colorId: project.colorId,
         derivedFromVersionId: input.derivedFromVersionId ?? null,
       },
       select: versionSelect,
@@ -320,12 +345,19 @@ export async function createDesignVersion(input: {
 
   const project = await prisma.designProject.findFirst({
     where: { id: projectId, userId },
-    select: { sourceAsset: { select: { storageKey: true } } },
+    select: {
+      sourceAsset: { select: { storageKey: true } },
+      color: { select: { name: true, hex: true } },
+      product: { select: { colors: COLOR_FOR_PROMPT } },
+    },
   });
 
   if (!project) {
     throw new NotFoundError('Design project not found');
   }
+
+  // What the print sits on, so the image model keeps the design visible on it.
+  const color = productColorOf(project);
 
   assertGeneratable(brief, Boolean(project.sourceAsset));
 
@@ -343,14 +375,14 @@ export async function createDesignVersion(input: {
   let prompt: string | null = null;
 
   if (brief.artworkSource === 'GENERATE') {
-    prompt = buildImagePrompt(brief);
+    prompt = buildImagePrompt(brief, color);
     raw = await imageGenProvider.generate({ prompt, width: ARTWORK_SIZE, height: ARTWORK_SIZE });
     providerName = imageGenProvider.name;
   } else {
     const source = await localStorageProvider.read(project.sourceAsset!.storageKey);
 
     if (brief.artworkSource === 'UPLOAD_TRANSFORM') {
-      prompt = buildEditPrompt(brief, input.imageKind ?? 'OTHER');
+      prompt = buildEditPrompt(brief, input.imageKind ?? 'OTHER', color);
       raw = await imageEditProvider.edit({
         image: source,
         prompt,

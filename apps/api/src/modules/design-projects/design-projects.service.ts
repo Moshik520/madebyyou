@@ -1,5 +1,5 @@
 import { prisma } from '../../platform/prisma.js';
-import { NotFoundError } from '../../platform/errors.js';
+import { BadRequestError, NotFoundError } from '../../platform/errors.js';
 import type { CreateDesignProjectInput } from './design-projects.schema.js';
 
 const projectSelect = {
@@ -8,6 +8,7 @@ const projectSelect = {
   status: true,
   createdAt: true,
   updatedAt: true,
+  colorId: true,
   product: {
     // printArea is exposed so the browser can preview placement locally
     // before asking the server to render the real mockup.
@@ -17,6 +18,10 @@ const projectSelect = {
       name: true,
       imageUrl: true,
       printArea: true,
+      colors: {
+        select: { id: true, name: true, hex: true, imageUrl: true },
+        orderBy: { sortOrder: 'asc' },
+      },
     },
   },
 } as const;
@@ -30,17 +35,23 @@ export async function createDesignProject(
       isActive: true,
       OR: [{ id: input.productId }, { slug: input.productId }],
     },
-    select: { id: true, name: true },
+    select: { id: true, name: true, colors: { select: { id: true } } },
   });
 
   if (!product) {
     throw new NotFoundError('Product not found');
   }
 
+  // Only a colour this product comes in.
+  if (input.colorId && !product.colors.some((c) => c.id === input.colorId)) {
+    throw new BadRequestError('Unknown colour for this product');
+  }
+
   return prisma.designProject.create({
     data: {
       userId,
       productId: product.id,
+      colorId: input.colorId ?? null,
       title: input.title ?? `New ${product.name} design`,
     },
     select: projectSelect,

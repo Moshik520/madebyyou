@@ -1,9 +1,34 @@
+import { isDarkColor, type ProductColor } from '../../platform/product-color.js';
 import type { AgentTurnInput, DesignBrief, ImageKind, UpgradePickInput } from './types.js';
 
 export type ProductContext = {
   name: string;
   description: string;
+  /** The colour the customer picked; null for a product with no colours. */
+  color: ProductColor | null;
 };
+
+/** The product's colour, and what it means for the design, in Hebrew. */
+function colorSection(color: ProductColor | null): string {
+  if (!color) return '';
+
+  const dark = isDarkColor(color.hex);
+  const vanish = dark ? 'שחור או כהה מאוד' : 'לבן או בהיר מאוד';
+
+  return `
+
+## צבע המוצר
+
+המוצר בצבע ${color.name}, שהוא צבע ${dark ? 'כהה' : 'בהיר'}. **המערכת כבר דואגת לניגודיות**:
+היא מוסיפה לעיצוב קו מתאר ${dark ? 'בהיר' : 'כהה'} דק מסביב לצללית החיצונית, כמו מדבקה.
+לכן:
+- אל תשנה בגלל צבע המוצר את הסגנון, את הצבעים או את קווי המתאר שהלקוח רוצה.
+  אל תכתוב ב-style "light outlines", אל תוסיף ${dark ? 'white' : 'black'} ל-colorPalette, ואל תכניס
+  ל-negative "black outlines" או "dark lines". איור רגיל עם קווי מתאר כהים וצבעים מלאים נראה מצוין.
+- רק אם הלקוח מבקש עיצוב שכולו ${vanish} (למשל צללית ${dark ? 'שחורה' : 'לבנה'} בלבד או לוגו
+  ${dark ? 'שחור' : 'לבן'} על רקע שקוף), אמור לו במשפט אחד שזה ייבלע במוצר, והצע להחליף את צבע
+  המוצר בעיגולים שלמעלה. אם הוא מתעקש, כבד את הבחירה.`;
+}
 
 const IMAGE_KIND_LABEL: Record<ImageKind, string> = {
   PERSON: 'אדם',
@@ -31,7 +56,7 @@ const SHARED_RULES = `## טקסט על העיצוב
 
 הלקוח מוסיף טקסט בעצמו, בעורך הטקסט, אחרי שהעיצוב מוכן. שם הוא בוחר מה לכתוב,
 איפה, באיזה פונט ובאיזה צבע. אם הלקוח מבקש טקסט, תגיד לו שאחרי שהעיצוב יהיה מוכן
-הוא יוכל להוסיף אותו בכפתור "טקסט". לעולם אל תבטיח שאתה תכתוב טקסט על העיצוב.
+הוא יוכל להוסיף אותו בכפתור "עריכה". לעולם אל תבטיח שאתה תכתוב טקסט על העיצוב.
 
 ## מה אתה לא עושה
 
@@ -50,8 +75,8 @@ const SHARED_RULES = `## טקסט על העיצוב
 export function buildSystemPrompt(product: ProductContext): string {
   return `אתה סוכן עיצוב של MadeByYou — אתר שמדפיס עיצובים אישיים על מוצרים.
 
-המוצר שהמשתמש מעצב כרגע: ${product.name}.
-${product.description}
+המוצר שהמשתמש מעצב כרגע: ${product.name}${product.color ? `, בצבע ${product.color.name}` : ''}.
+${product.description}${colorSection(product.color)}
 
 ## התפקיד שלך
 
@@ -102,7 +127,7 @@ capability — איזו יכולת חיצונית נדרשת:
 /** Instructions for reading the customer's opening description. */
 export function buildIntakePrompt(product: ProductContext): string {
   return `אתה סוכן עיצוב של MadeByYou — אתר שמדפיס עיצובים אישיים על מוצרים.
-המוצר: ${product.name}. ${product.description}
+המוצר: ${product.name}${product.color ? `, בצבע ${product.color.name}` : ''}. ${product.description}${colorSection(product.color)}
 
 שאלנו את הלקוח: "ספר לי קצת על הרעיון: מה מטרת העיצוב ואיך היית מדמיין אותו?"
 התפקיד שלך עכשיו הוא רק לקרוא את התשובה ולחלץ ממנה מידע. אל תשאל שאלות.
@@ -129,23 +154,58 @@ Answer with what it mainly shows:
 - LOGO: a logo, emblem, icon or brand mark
 - OTHER: anything else (landscape, object, artwork, pattern)`;
 
-/** Instructions for picking upgrade styles for a finished design. */
+/** Instructions for picking upgrade styles, and a text layout for each. */
 export function buildUpgradePickPrompt(input: Omit<UpgradePickInput, 'image'>): string {
   const options = input.options
     .map((o) => `- ${o.id}: ${o.label}. ${o.description}`)
     .join('\n');
 
+  const choose = input.fixedStyles
+    ? `The styles are already chosen: ${input.fixedStyles.join(', ')}. Return exactly
+these ids, in this order.`
+    : `Pick exactly 3 upgrade styles from the list below that would suit this design's
+look and mood best. Choose 3 that are clearly different from each other, so the
+customer gets a real choice. If the design has text, prefer styles whose text
+treatment keeps it easy to read on this picture.`;
+
+  const text =
+    input.textLayers.length === 0
+      ? 'The design has no text. Return an empty textLayout for every style.'
+      : `The design has these text boxes. Positions are the centre of the text as
+fractions of the print area (x: 0 is the left edge, 1 the right; y: 0 is the top,
+1 the bottom). size is the font size as a fraction of the print area's height.
+
+${input.textLayers
+  .map((l) => `- ${l.id}: "${l.content}" at x=${l.x.toFixed(2)}, y=${l.y.toFixed(2)}, size=${l.size.toFixed(2)}`)
+  .join('\n')}
+
+For every style, return a textLayout entry for each text box: where it should
+sit and how big it should be so the text and the picture look best together with
+that style. You may move a box left, right, up, down or to the centre, and make
+it bigger or smaller. Keep text off the main subject's face and important
+details, inside any frame the style adds, and fully inside the print area
+(x and y between 0.1 and 0.9, size between 0.04 and 0.3). If a box already sits
+well, return its current values. Never change what the text says.`;
+
+  const on = input.productColor
+    ? `It is printed on a ${isDarkColor(input.productColor.hex) ? 'dark' : 'light'} product (${input.productColor.hex}), and the picture shows it on that colour, cropped to the print area.
+Pick styles whose frame, effect and text colours stand out clearly on that colour. Never
+pick a style whose text would blend into the product.`
+    : '';
+
   return `This is a design a customer made to print on a product.
 ${input.purpose ? `What it is for: ${input.purpose}.` : ''}
+${on}
 
-Pick exactly 3 upgrade styles from the list below that would suit this design's
-look and mood best. The upgrades only add a frame, an effect and a font around
-the design; they never change the picture itself. Choose 3 that are clearly
-different from each other, so the customer gets a real choice.
+An upgrade adds a frame and an effect around the picture and restyles the
+customer's text (font, colour, outline, shadow or glow); it never changes the
+picture itself.
+
+${choose}
 
 ${options}
 
-Return the ids only.`;
+${text}`;
 }
 
 function formatBrief(brief: DesignBrief | null): string {

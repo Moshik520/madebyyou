@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import './Hero.css';
 
 export function Hero() {
@@ -12,31 +13,19 @@ export function Hero() {
           </h1>
 
           <p className="hero__lead">
-            בעזרת צ'אט מבוסס בינה מלאכותית תוכלו ליצור עיצובים ייחודיים ולהוסיף
-            טאץ' אישי למוצרים כמו חולצות, קפוצ'ונים, ספלים ופוסטרים — בקלות,
-            במהירות, ובדיוק כמו שדמיינתם.
+            מתארים לצ'אט את הרעיון, ומקבלים עיצוב אישי על ספל, בקבוק או משטח
+            לעכבר. בקלות, במהירות, ובדיוק כמו שדמיינתם.
           </p>
 
           <div className="hero__actions">
-            <button className="btn btn--primary" type="button">
+            {/* A design starts from a product, so the main action leads to the catalog. */}
+            <Link className="btn btn--primary" to="/#products">
               התחילו לעצב
-            </button>
-            <button className="btn btn--ghost" type="button">
-              לקטלוג המוצרים
-            </button>
+            </Link>
+            <Link className="btn btn--ghost" to="/#how">
+              איך זה עובד
+            </Link>
           </div>
-        </div>
-
-        <div className="hero__art" aria-hidden="true">
-          <div className="hero__shirt">
-            <div className="hero__print">
-              <span>העיצוב שלך</span>
-            </div>
-          </div>
-          <div className="hero__bubble hero__bubble--user">
-            זאב גיאומטרי בכחול וסגול
-          </div>
-          <div className="hero__bubble hero__bubble--bot">מכין לך סקיצה…</div>
         </div>
       </div>
     </section>

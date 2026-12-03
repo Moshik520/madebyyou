@@ -6,6 +6,7 @@ import { DesignerStartPage } from './pages/DesignerStartPage';
 import { DesignerPage } from './pages/DesignerPage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
+import { CustomersPage } from './pages/CustomersPage';
 import { CartPage } from './pages/CartPage';
 import { OrdersPage } from './pages/OrdersPage';
 import { OrderPage } from './pages/OrderPage';
@@ -25,6 +26,7 @@ function App() {
           <Route path="/design/:projectId" element={<DesignerPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
+          <Route path="/customers" element={<CustomersPage />} />
           <Route path="/cart" element={<CartPage />} />
           <Route path="/orders" element={<OrdersPage />} />
           <Route path="/orders/:orderId" element={<OrderPage />} />

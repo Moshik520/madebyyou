@@ -19,6 +19,7 @@ const orderSelect = {
       productId: true,
       productName: true,
       productSlug: true,
+      colorName: true,
       imageUrl: true,
       unitPrice: true,
       quantity: true,
@@ -42,6 +43,7 @@ type OrderRow = {
     productId: string;
     productName: string;
     productSlug: string;
+    colorName: string | null;
     imageUrl: string;
     unitPrice: DecimalLike;
     quantity: number;
@@ -85,6 +87,7 @@ export async function createOrderFromCart(userId: string) {
             select: {
               versionNumber: true,
               mockup: { select: { storageKey: true } },
+              color: { select: { name: true } },
             },
           },
         },
@@ -123,6 +126,7 @@ export async function createOrderFromCart(userId: string) {
         ? `${item.product.name} — עיצוב ${design.versionNumber}`
         : item.product.name,
       productSlug: item.product.slug,
+      colorName: design?.color?.name ?? null,
       imageUrl:
         design?.mockup
           ? localStorageProvider.publicUrl(design.mockup.storageKey)

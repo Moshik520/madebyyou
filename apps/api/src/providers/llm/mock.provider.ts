@@ -88,6 +88,12 @@ export const mockLLMProvider: LLMProvider = {
   runIntake: (input) => Promise.resolve(intake(input)),
   runTurn: (input) => Promise.resolve(nextTurn(input)),
   classifyImage: () => Promise.resolve('OTHER'),
+  // Keeps the text where the customer put it.
   pickUpgrades: (input) =>
-    Promise.resolve(input.options.slice(0, 3).map((option) => option.id)),
+    Promise.resolve(
+      (input.fixedStyles ?? input.options.slice(0, 3).map((option) => option.id)).map((id) => ({
+        id,
+        textLayout: [],
+      })),
+    ),
 };

@@ -2,18 +2,22 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth';
 import { useCart } from '../cart/useCart';
-import { BriefCard } from '../components/BriefCard';
-import { PlacementEditor } from '../components/PlacementEditor';
-import { TextEditor } from '../components/TextEditor';
+import { ColorSwatches } from '../components/ColorSwatches';
+import { DesignEditor } from '../components/DesignEditor';
+import { ShareDialog } from '../components/ShareDialog';
+import '../components/Dialog.css';
 import {
   attachSource,
   chooseMode,
+  chooseProductColor,
   chooseSourceAction,
   fetchConversation,
   fetchDesignProject,
-  placeDesignVersion,
+  fetchMyShowcase,
+  projectPhoto,
   requestUpgrades,
-  saveTextLayers,
+  returnToVersion,
+  saveDesignEdit,
   selectUpgrade,
   sendAgentMessage,
   uploadImage,
@@ -23,34 +27,15 @@ import {
   type DesignMode,
   type DesignProject,
   type DesignVersion,
+  type ShowcasePost,
   type Placement,
   type SourceAction,
   type TextLayer,
+  type UpgradeRound,
 } from '../lib/api';
+
+type UpgradePreview = UpgradeRound['previews'][number];
 import './DesignerPage.css';
-
-/**
- * Moving, editing text or picking an upgrade creates a new version derived from
- * the old one rather than changing it. A chat bubble should still show the
- * current state, so it follows the lineage forward to the newest descendant.
- */
-function buildLatestByAncestor(versions: DesignVersion[]): Map<string, DesignVersion> {
-  const childOf = new Map<string, DesignVersion>();
-
-  for (const version of versions) {
-    if (version.derivedFromVersionId) childOf.set(version.derivedFromVersionId, version);
-  }
-
-  const latest = new Map<string, DesignVersion>();
-
-  for (const version of versions) {
-    let current = version;
-    while (childOf.has(current.id)) current = childOf.get(current.id)!;
-    latest.set(version.id, current);
-  }
-
-  return latest;
-}
 
 const OPENING_LINE =
   'היי! ספרו לי קצת על הרעיון: מה מטרת העיצוב, ואיך הייתם מדמיינים אותו?';
@@ -90,9 +75,12 @@ export function DesignerPage() {
   const [turn, setTurn] = useState<AgentTurn | null>(null);
   const [mentionsImage, setMentionsImage] = useState(false);
 
-  const [placing, setPlacing] = useState<DesignVersion | null>(null);
-  const [texting, setTexting] = useState<DesignVersion | null>(null);
+  const [editing, setEditing] = useState<DesignVersion | null>(null);
   const [saving, setSaving] = useState(false);
+  const [viewing, setViewing] = useState<UpgradePreview | null>(null);
+  const [sharing, setSharing] = useState<DesignVersion | null>(null);
+  // The customer's shared posts by version, so a shared version offers editing.
+  const [shared, setShared] = useState<Map<string, ShowcasePost>>(new Map());
 
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
@@ -103,11 +91,6 @@ export function DesignerPage() {
   const pendingMode = useRef<Promise<unknown> | null>(null);
 
   const canUseChat = Boolean(user?.aiAccess);
-
-  const latestByAncestor = useMemo(
-    () => buildLatestByAncestor(conv?.versions ?? []),
-    [conv?.versions],
-  );
 
   const versionById = useMemo(
     () => new Map((conv?.versions ?? []).map((v) => [v.id, v])),
@@ -136,6 +119,21 @@ export function DesignerPage() {
     };
   }, [projectId, loading, user?.aiAccess]);
 
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+
+    fetchMyShowcase()
+      .then((data) => {
+        if (!cancelled) setShared(new Map(data.posts.map((p) => [p.designVersionId, p])));
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
   // Keep the newest message in view.
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -145,7 +143,6 @@ export function DesignerPage() {
   async function act(
     label: string,
     action: () => Promise<ChatUpdate | Conversation>,
-    options: { offerUpgrades?: boolean } = {},
   ): Promise<ChatUpdate | null> {
     if (!projectId) return null;
 
@@ -153,7 +150,6 @@ export function DesignerPage() {
     setError(null);
 
     try {
-      const before = conv?.versions.length ?? 0;
       const data = (await action()) as ChatUpdate;
 
       setConv(data);
@@ -162,22 +158,7 @@ export function DesignerPage() {
 
       if (data.openTextEditorFor) {
         const version = data.versions.find((v) => v.id === data.openTextEditorFor);
-        if (version) setTexting(version);
-      }
-
-      // A brand-new design gets three upgrade offers right away, while the
-      // per-design allowance lasts.
-      const fresh = data.versions.length > before ? data.versions.at(-1) : undefined;
-
-      if (
-        options.offerUpgrades &&
-        fresh &&
-        !fresh.derivedFromVersionId &&
-        fresh.artworkUrl &&
-        !data.openTextEditorFor &&
-        data.upgradeRoundsLeft > 0
-      ) {
-        void act('upgrades', () => requestUpgrades(projectId, fresh.id));
+        if (version) setEditing(version);
       }
 
       return data;
@@ -194,9 +175,7 @@ export function DesignerPage() {
     if (!projectId || !text || busy) return;
 
     setDraft('');
-    const result = await act('send', () => sendAgentMessage(projectId, text), {
-      offerUpgrades: true,
-    });
+    const result = await act('send', () => sendAgentMessage(projectId, text));
     if (!result) setDraft(text);
   }
 
@@ -207,9 +186,7 @@ export function DesignerPage() {
     // counts it as the user's gesture; the server catches up in the meantime.
     if (mode === 'UPLOAD') fileRef.current?.click();
 
-    pendingMode.current = act('mode', () => chooseMode(projectId, mode), {
-      offerUpgrades: true,
-    });
+    pendingMode.current = act('mode', () => chooseMode(projectId, mode));
   }
 
   async function handleFile(file: File | undefined) {
@@ -230,22 +207,13 @@ export function DesignerPage() {
     }
   }
 
-  async function handlePlace(placement: Placement) {
-    if (!projectId || !placing) return;
+  async function handleEdit(edit: { placement: Placement; layers: TextLayer[] }) {
+    if (!projectId || !editing) return;
 
     setSaving(true);
-    const ok = await act('place', () => placeDesignVersion(projectId, placing.id, placement));
+    const ok = await act('edit', () => saveDesignEdit(projectId, editing.id, edit));
     setSaving(false);
-    if (ok) setPlacing(null);
-  }
-
-  async function handleText(layers: TextLayer[]) {
-    if (!projectId || !texting) return;
-
-    setSaving(true);
-    const ok = await act('text', () => saveTextLayers(projectId, texting.id, layers));
-    setSaving(false);
-    if (ok) setTexting(null);
+    if (ok) setEditing(null);
   }
 
   async function handleAddToCart(version: DesignVersion) {
@@ -269,10 +237,21 @@ export function DesignerPage() {
   if (!user) return <Navigate to="/login" replace />;
 
   const newChat = project ? (
-    <Link className="chat__new" to={`/products/${project.product.slug}/design`}>
+    <Link
+      className="chat__new"
+      to={`/products/${project.product.slug}/design${project.colorId ? `?color=${project.colorId}` : ''}`}
+    >
       צ'אט חדש
     </Link>
   ) : null;
+
+  /** Puts the design on another colour; the current version is redrawn on it. */
+  async function handleColor(colorId: string) {
+    if (!projectId || !project || colorId === project.colorId) return;
+
+    const ok = await act('color', () => chooseProductColor(projectId, colorId));
+    if (ok) setProject({ ...project, colorId });
+  }
 
   if (!canUseChat) {
     return (
@@ -326,12 +305,20 @@ export function DesignerPage() {
           <div className="chat">
             <header className="chat__head">
               {project && (
-                <img className="chat__thumb" src={project.product.imageUrl} alt={project.product.name} />
+                <img className="chat__thumb" src={projectPhoto(project)} alt={project.product.name} />
               )}
               <div>
                 <h1 className="chat__title">סוכן העיצוב</h1>
                 <p className="chat__subtitle">{project ? project.product.name : 'טוען…'}</p>
               </div>
+              {project && (
+                <ColorSwatches
+                  colors={project.product.colors}
+                  selectedId={project.colorId}
+                  disabled={working}
+                  onSelect={(c) => void handleColor(c.id)}
+                />
+              )}
               {newChat}
             </header>
 
@@ -339,10 +326,12 @@ export function DesignerPage() {
               <div className="bubble bubble--agent">{OPENING_LINE}</div>
 
               {conv?.messages.map((message) => {
-                const base = message.designVersionId
+                // Each message keeps the version it was written with, so the
+                // chat reads as a history the customer can scroll back through.
+                const version = message.designVersionId
                   ? versionById.get(message.designVersionId)
                   : undefined;
-                const version = base ? latestByAncestor.get(base.id) : undefined;
+                const isCurrent = version?.id === conv.currentVersionId;
                 const round = message.upgradeRoundId
                   ? conv.upgradeRounds.find((r) => r.id === message.upgradeRoundId)
                   : undefined;
@@ -355,7 +344,7 @@ export function DesignerPage() {
                     {message.content}
 
                     {version?.mockupUrl && (
-                      <figure className="bubble__design">
+                      <figure className={isCurrent ? 'bubble__design is-current' : 'bubble__design'}>
                         <img
                           src={version.mockupUrl}
                           alt={`גרסה ${version.versionNumber}`}
@@ -364,6 +353,7 @@ export function DesignerPage() {
                         <figcaption>
                           <span>
                             גרסה {version.versionNumber}
+                            {isCurrent && <span className="bubble__current"> · הגרסה הנוכחית</span>}
                             {version.printUrl && (
                               <>
                                 {' · '}
@@ -375,23 +365,25 @@ export function DesignerPage() {
                           </span>
 
                           <span className="bubble__buttons">
-                            {version.artworkUrl && (
+                            {!isCurrent && (
                               <button
                                 className="bubble__place"
                                 type="button"
                                 disabled={working}
-                                onClick={() => setPlacing(version)}
+                                onClick={() =>
+                                  void act('current', () => returnToVersion(projectId!, version.id))
+                                }
                               >
-                                מיקום וגודל
+                                לבחור בגרסה הזו
                               </button>
                             )}
                             <button
                               className="bubble__place"
                               type="button"
                               disabled={working}
-                              onClick={() => setTexting(version)}
+                              onClick={() => setEditing(version)}
                             >
-                              טקסט
+                              עריכה
                             </button>
                             {conv.upgradeRoundsLeft > 0 && (
                               <button
@@ -403,6 +395,15 @@ export function DesignerPage() {
                                 }
                               >
                                 הצעות שדרוג
+                              </button>
+                            )}
+                            {version.mockupUrl && (
+                              <button
+                                className="bubble__place"
+                                type="button"
+                                onClick={() => setSharing(version)}
+                              >
+                                {shared.has(version.id) ? 'עריכת השיתוף' : 'שיתוף'}
                               </button>
                             )}
                             <button
@@ -421,18 +422,27 @@ export function DesignerPage() {
                     {round && (
                       <div className="bubble__upgrades">
                         {round.previews.map((preview) => (
-                          <button
-                            key={preview.id}
-                            type="button"
-                            className="upgrade"
-                            disabled={working}
-                            onClick={() =>
-                              void act('select', () => selectUpgrade(projectId!, preview.id))
-                            }
-                          >
-                            <img src={preview.mockupUrl} alt={preview.label} loading="lazy" />
-                            <span>{preview.label}</span>
-                          </button>
+                          <div className="upgrade" key={preview.id}>
+                            <button
+                              type="button"
+                              className="upgrade__view"
+                              aria-label={`הגדלה: ${preview.label}`}
+                              onClick={() => setViewing(preview)}
+                            >
+                              <img src={preview.mockupUrl} alt={preview.label} loading="lazy" />
+                              <span>{preview.label}</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="upgrade__pick"
+                              disabled={working}
+                              onClick={() =>
+                                void act('select', () => selectUpgrade(projectId!, preview.id))
+                              }
+                            >
+                              בחירה
+                            </button>
+                          </div>
                         ))}
                       </div>
                     )}
@@ -501,9 +511,7 @@ export function DesignerPage() {
                     className="choice"
                     disabled={working}
                     onClick={() =>
-                      void act('source', () => chooseSourceAction(projectId!, action), {
-                        offerUpgrades: action === 'AS_IS',
-                      })
+                      void act('source', () => chooseSourceAction(projectId!, action))
                     }
                   >
                     {label}
@@ -549,44 +557,99 @@ export function DesignerPage() {
             )}
           </div>
 
-          <BriefCard brief={conv?.brief ?? emptyBrief} purpose={conv?.purpose ?? null} />
         </div>
       </div>
 
-      {placing && project && placing.artworkUrl && (
-        <PlacementEditor
-          productImageUrl={project.product.imageUrl}
-          printArea={project.product.printArea}
-          artworkUrl={placing.artworkUrl}
-          initial={placing.placement}
-          busy={saving}
-          onCancel={() => setPlacing(null)}
-          onSave={(placement) => void handlePlace(placement)}
+      {sharing?.mockupUrl && (
+        <ShareDialog
+          versionId={sharing.id}
+          imageUrl={sharing.mockupUrl}
+          existing={shared.get(sharing.id) ?? null}
+          onClose={() => setSharing(null)}
+          onChange={(versionId, post) =>
+            setShared((prev) => {
+              const next = new Map(prev);
+              if (post) next.set(versionId, post);
+              else next.delete(versionId);
+              return next;
+            })
+          }
         />
       )}
 
-      {texting && project && conv && (
-        <TextEditor
-          productImageUrl={project.product.imageUrl}
+      {viewing && (
+        <UpgradeViewer
+          preview={viewing}
+          busy={working}
+          onClose={() => setViewing(null)}
+          onPick={() => {
+            const picked = viewing;
+            setViewing(null);
+            void act('select', () => selectUpgrade(projectId!, picked.id));
+          }}
+        />
+      )}
+
+      {editing && project && conv && (
+        <DesignEditor
+          productImageUrl={projectPhoto(project)}
           printArea={project.product.printArea}
-          artworkUrl={texting.artworkUrl}
-          placement={texting.placement}
-          initialLayers={texting.textLayers}
+          artworkUrl={editing.artworkUrl}
+          initialPlacement={editing.placement}
+          initialLayers={editing.textLayers}
           fontOptions={conv.fontOptions}
           busy={saving}
-          onCancel={() => setTexting(null)}
-          onSave={(layers) => void handleText(layers)}
+          onCancel={() => setEditing(null)}
+          onSave={(edit) => void handleEdit(edit)}
         />
       )}
     </section>
   );
 }
 
-const emptyBrief = {
-  artworkSource: null,
-  subject: null,
-  style: null,
-  colorPalette: [],
-  mood: null,
-  negative: null,
-};
+
+/** An upgrade preview at full size, so the details can be judged before picking. */
+function UpgradeViewer({
+  preview,
+  busy,
+  onClose,
+  onPick,
+}: {
+  preview: UpgradePreview;
+  busy: boolean;
+  onClose: () => void;
+  onPick: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  return (
+    <div className="placer" role="dialog" aria-label={preview.label} onClick={onClose}>
+      <div className="placer__panel viewer" onClick={(event) => event.stopPropagation()}>
+        <header className="placer__head">
+          <h2 className="placer__title">{preview.label}</h2>
+          <button className="placer__close" type="button" onClick={onClose} aria-label="סגירה">
+            ✕
+          </button>
+        </header>
+
+        <img className="viewer__image" src={preview.mockupUrl} alt={preview.label} />
+
+        <div className="placer__actions">
+          <button className="btn btn--ghost" type="button" onClick={onClose}>
+            סגירה
+          </button>
+          <button className="btn btn--primary" type="button" onClick={onPick} disabled={busy}>
+            בחירה
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

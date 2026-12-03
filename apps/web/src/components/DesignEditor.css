@@ -1,0 +1,237 @@
+/* ---------- the editor: a large picture with the tools in a side bar ---------- */
+.editor-overlay {
+  padding: 2vh 2vw;
+}
+
+.placer__panel.editor {
+  width: 100%;
+  max-width: 1400px;
+  height: 96vh;
+  max-height: 96vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 16px 20px;
+}
+
+.editor__head {
+  flex-shrink: 0;
+  margin-bottom: 12px;
+}
+
+.editor__body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 20px;
+}
+
+.editor__canvas {
+  container-type: size;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius);
+  background: var(--brand-blue-soft);
+}
+
+.editor__canvas .placer__stage {
+  max-width: 100%;
+}
+
+.editor__tools {
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-inline-end: 4px;
+}
+
+.editor__tools .placer__hint {
+  margin-top: 0;
+}
+
+.editor__actions {
+  margin-top: auto;
+  padding-top: 16px;
+  position: sticky;
+  bottom: 0;
+  background: var(--white);
+}
+
+/* Narrow screens: the picture on top, the tools under it. */
+@media (max-width: 820px) {
+  .placer__panel.editor {
+    height: 96vh;
+    padding: 14px;
+  }
+
+  .editor__body {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 55%) minmax(0, 1fr);
+    gap: 12px;
+  }
+}
+
+.texter__stage {
+  cursor: default;
+}
+
+/* The print area is the size container: text sizes are fractions of its height. */
+/* Doubled class so these win over the dialog's `.placer__area`, which turns
+   pointer events off, whatever order the two stylesheets load in. */
+.placer__area.texter__area {
+  container-type: size;
+  pointer-events: auto;
+}
+
+.texter__artwork {
+  position: absolute;
+  pointer-events: auto;
+  transform: translate(-50%, -50%);
+  object-fit: contain;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  outline: 1px dashed transparent;
+}
+
+.texter__artwork.is-selected {
+  outline-color: var(--brand-blue-dark);
+}
+
+.texter__artwork:active {
+  cursor: grabbing;
+}
+
+.texter__layer {
+  position: absolute;
+  pointer-events: auto;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+  line-height: 1.2;
+  padding: 0 0.1em;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  outline: 1px dashed transparent;
+}
+
+.texter__layer.is-selected {
+  outline-color: var(--brand-blue-dark);
+}
+
+.texter__layer:active {
+  cursor: grabbing;
+}
+
+.texter__controls {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.texter__field {
+  display: grid;
+  gap: 6px;
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+.texter__field input {
+  font: inherit;
+  font-weight: 400;
+  padding: 10px 12px;
+  border: 1px solid rgba(18, 33, 46, 0.18);
+  border-radius: var(--radius-sm);
+}
+
+.texter__fonts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.texter__font {
+  min-width: 0;
+  padding: 10px 6px;
+  border: 2px solid rgba(18, 33, 46, 0.12);
+  border-radius: var(--radius-sm);
+  background: var(--white);
+  color: var(--ink);
+  font-size: 1.15rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.texter__font.is-active {
+  border-color: var(--brand-blue-dark);
+  background: var(--brand-blue-soft);
+}
+
+.texter__colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.texter__swatch {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid rgba(18, 33, 46, 0.2);
+  cursor: pointer;
+}
+
+.texter__swatch.is-active {
+  outline: 3px solid var(--brand-blue-dark);
+  outline-offset: 2px;
+}
+
+.texter__effects {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.texter__effect {
+  padding: 6px 12px;
+  border: 1.5px solid rgba(18, 33, 46, 0.15);
+  border-radius: 999px;
+  background: var(--white);
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.texter__effect.is-active {
+  border-color: var(--brand-blue-dark);
+  background: var(--brand-blue-soft);
+}
+
+.texter__row {
+  display: flex;
+  gap: 10px;
+}
+
+.texter__remove {
+  margin-inline-start: auto;
+}
+
+.texter__empty {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.texter__font:focus-visible,
+.texter__swatch:focus-visible,
+.texter__layer:focus-visible {
+  outline: 3px solid var(--brand-blue-dark);
+  outline-offset: 2px;
+}
