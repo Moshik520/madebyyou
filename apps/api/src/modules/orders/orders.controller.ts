@@ -1,7 +1,7 @@
 import type { Request, Response } from 'express';
 import { BadRequestError, UnauthorizedError } from '../../platform/errors.js';
-import {createOrderFromCart, getOrder, listOrders, payOrder } from './orders.service.js';
-import { payOrderSchema } from './orders.schema.js';
+import { createOrderFromCart, getOrder, listOrders, payOrder } from './orders.service.js';
+import { idempotencyKeySchema, payOrderSchema } from './orders.schema.js';
 
 function requireUserId(req: Request): string {
   if (!req.userId) throw new UnauthorizedError();
@@ -9,7 +9,8 @@ function requireUserId(req: Request): string {
 }
 
 export async function checkout(req: Request, res: Response): Promise<void> {
-  const order = await createOrderFromCart(requireUserId(req));
+  const key = idempotencyKeySchema.parse(req.get('Idempotency-Key')) ?? null;
+  const order = await createOrderFromCart(requireUserId(req), key);
 
   res.status(201).json({ order });
 }

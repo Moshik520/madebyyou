@@ -27,6 +27,7 @@ import {
 import { upgradeStyle } from './upgrade-catalog.js';
 import { paidUpgradeRounds, selectUpgrade } from './upgrades.service.js';
 import type { Placement } from '../../providers/llm/types.js';
+import { withProjectLease } from './project-lease.js';
 
 const HISTORY_LIMIT = 30;
 
@@ -295,7 +296,12 @@ async function runDesignTurn(
  * opening description, or a design conversation on one of the two paths that
  * have one. The other paths are driven by buttons.
  */
-export async function sendMessage(userId: string, projectId: string, content: string) {
+/** The customer's message. One model request at a time per design, see project-lease.ts. */
+export function sendMessage(userId: string, projectId: string, content: string) {
+  return withProjectLease(userId, projectId, () => answerMessage(userId, projectId, content));
+}
+
+async function answerMessage(userId: string, projectId: string, content: string) {
   const project = await loadProject(userId, projectId);
   await assertMessageBudget(userId);
 
@@ -386,7 +392,12 @@ const KIND_LABEL = {
  * Attaches the uploaded picture to the design. The agent looks at it and says
  * what it shows, which later decides how a transform is worded.
  */
-export async function attachSource(userId: string, projectId: string, assetId: string) {
+/** The customer's uploaded photo, which the model looks at. One request at a time per design. */
+export function attachSource(userId: string, projectId: string, assetId: string) {
+  return withProjectLease(userId, projectId, () => classifySource(userId, projectId, assetId));
+}
+
+async function classifySource(userId: string, projectId: string, assetId: string) {
   const project = await loadProject(userId, projectId);
 
   if (project.mode !== 'UPLOAD') {
@@ -434,7 +445,16 @@ const ACTION_LABEL = {
 } as const;
 
 /** What to do with the uploaded picture. Picked once per design. */
-export async function chooseSourceAction(
+/** What to do with the uploaded photo; may make an image. One request at a time per design. */
+export function chooseSourceAction(
+  userId: string,
+  projectId: string,
+  action: 'TRANSFORM' | 'TEXT' | 'AS_IS',
+) {
+  return withProjectLease(userId, projectId, () => applySourceAction(userId, projectId, action));
+}
+
+async function applySourceAction(
   userId: string,
   projectId: string,
   action: 'TRANSFORM' | 'TEXT' | 'AS_IS',

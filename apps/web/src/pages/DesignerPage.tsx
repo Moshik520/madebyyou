@@ -7,6 +7,7 @@ import { DesignEditor } from '../components/DesignEditor';
 import { ShareDialog } from '../components/ShareDialog';
 import '../components/Dialog.css';
 import {
+  ApiError,
   attachSource,
   chooseMode,
   chooseProductColor,
@@ -36,6 +37,11 @@ import {
 
 type UpgradePreview = UpgradeRound['previews'][number];
 import './DesignerPage.css';
+
+/** The server's answer when this design is already busy with a model request. */
+function isStillWorking(err: unknown): boolean {
+  return err instanceof ApiError && err.code === 'PROJECT_BUSY';
+}
 
 const OPENING_LINE =
   'היי! ספרו לי קצת על הרעיון: מה מטרת העיצוב, ואיך הייתם מדמיינים אותו?';
@@ -159,12 +165,17 @@ export function DesignerPage() {
         if (version) setEditing(version);
       }
 
+      setBusy(null);
       return data;
     } catch (err: unknown) {
+      // A repeat of a request that is still running (a double click, another
+      // tab). The first one will update the page, so this one is dropped quietly
+      // and leaves the busy state alone.
+      if (isStillWorking(err)) return null;
+
       setError(err instanceof Error ? err.message : 'משהו השתבש. אפשר לנסות שוב.');
-      return null;
-    } finally {
       setBusy(null);
+      return null;
     }
   }
 
@@ -198,8 +209,10 @@ export function DesignerPage() {
       const { asset } = await uploadImage(file);
       await act('upload', () => attachSource(projectId, asset.id));
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'העלאת התמונה נכשלה');
-      setBusy(null);
+      if (!isStillWorking(err)) {
+        setError(err instanceof Error ? err.message : 'העלאת התמונה נכשלה');
+        setBusy(null);
+      }
     } finally {
       if (fileRef.current) fileRef.current.value = '';
     }

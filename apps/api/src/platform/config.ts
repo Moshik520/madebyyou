@@ -24,6 +24,9 @@ const envSchema = z.object({
   // in or not, shares this budget: what all of them together may spend on
   // model calls over a rolling 24 hours.
   SHARED_DAILY_BUDGET_USD: z.coerce.number().nonnegative().default(1),
+  // Raises every rate limit at once. Only for test runs that are not about
+  // rate limits, such as the E2E suite, which registers a user per test.
+  RATE_LIMIT_MULTIPLIER: z.coerce.number().int().positive().default(1),
   // Anonymous sessions cost nothing to open, but a script could open millions.
   GUESTS_PER_HOUR: z.coerce.number().int().positive().default(60),
 });

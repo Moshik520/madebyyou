@@ -3,6 +3,8 @@ import { prisma } from '../../platform/prisma.js';
 import { config } from '../../platform/config.js';
 import { AppError, ConflictError, UnauthorizedError } from '../../platform/errors.js';
 import { hashPassword, verifyPassword } from './password.js';
+import { tooManyAttempts } from '../../platform/rate-limit.js';
+import { authLimits } from './auth.limits.js';
 import { signAccessToken, verifyAccessToken } from './token.js';
 import type { AdoptGuestInput, GuestInput, LoginInput, RegisterInput } from './auth.schema.js';
 
@@ -111,20 +113,31 @@ export async function adoptGuest(userId: string, input: AdoptGuestInput): Promis
 }
 
 export async function loginUser(input: LoginInput) {
+  // Too many wrong passwords for this email lately: refuse before checking,
+  // so even the right password does not help a guesser. Unknown emails are
+  // counted the same way, or the lock-out would reveal which ones exist.
+  const failures = authLimits.failedLoginsPerEmail;
+  const wait = failures.retryAfter(input.email);
+  if (wait > 0) throw tooManyAttempts(wait);
+
   const user = await prisma.user.findUnique({
     where: { email: input.email },
   });
 
   if (!user) {
     await verifyPassword(await dummyHash, input.password);
+    failures.record(input.email);
     throw new UnauthorizedError('Invalid email or password');
   }
 
   const passwordMatches = await verifyPassword(user.passwordHash, input.password);
 
   if (!passwordMatches) {
+    failures.record(input.email);
     throw new UnauthorizedError('Invalid email or password');
   }
+
+  failures.reset(input.email);
 
   const token = await signAccessToken(user.id);
 

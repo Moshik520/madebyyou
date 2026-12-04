@@ -221,8 +221,15 @@ export type Order = {
   items: OrderItem[];
 };
 
-export function createOrder(): Promise<{ order: Order }> {
-  return request('/orders', { method: 'POST' });
+/**
+ * `idempotencyKey` stays the same for every retry of one checkout, so the
+ * server returns the order it already made instead of making a second one.
+ */
+export function createOrder(idempotencyKey: string): Promise<{ order: Order }> {
+  return request('/orders', {
+    method: 'POST',
+    headers: { 'Idempotency-Key': idempotencyKey },
+  });
 }
 
 export function fetchOrders(): Promise<{ orders: Order[] }> {

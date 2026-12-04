@@ -37,6 +37,10 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   }
 
   if (err instanceof AppError) {
+    // A rate limit tells the client how long to wait.
+    const wait = (err.details as { retryAfterSeconds?: number } | undefined)?.retryAfterSeconds;
+    if (err.statusCode === 429 && wait) res.set('Retry-After', String(wait));
+
     res.status(err.statusCode).json({
       error: { code: err.code, message: err.message, details: err.details },
     });

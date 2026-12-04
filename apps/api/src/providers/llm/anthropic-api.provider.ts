@@ -6,7 +6,7 @@ import { config } from '../../platform/config.js';
 import { AppError } from '../../platform/errors.js';
 import { logger } from '../../platform/logger.js';
 import { claudeCostMicros, ESTIMATE_MICROS } from '../pricing.js';
-import { assertSharedBudget, recordSpend } from '../spend.js';
+import { withSpend } from '../spend.js';
 import {
   CLASSIFY_PROMPT,
   buildIntakePrompt,
@@ -86,35 +86,40 @@ async function ask<T>(
   system: string | undefined,
   content: string | Anthropic.Beta.BetaContentBlockParam[],
 ): Promise<T> {
-  await assertSharedBudget(ESTIMATE_MICROS.claude);
-
   const started = Date.now();
 
   let response;
 
   try {
-    response = await getClient().beta.messages.parse({
-      model: config.LLM_MODEL,
-      max_tokens: 16000,
-      ...(system ? { system } : {}),
-      messages: [{ role: 'user', content }],
-      // A short design chat does not need deep reasoning; low effort keeps
-      // replies quick and cheap.
-      output_config: {
-        effort: 'low',
-        format: betaZodOutputFormat(schema),
-      },
-      ...fallbackParams(config.LLM_MODEL),
-    });
+    // Charged whether or not the answer turns out usable.
+    response = await withSpend(
+      `claude:${label}`,
+      ESTIMATE_MICROS.claude,
+      () =>
+        getClient().beta.messages.parse({
+          model: config.LLM_MODEL,
+          max_tokens: 16000,
+          ...(system ? { system } : {}),
+          messages: [{ role: 'user', content }],
+          // A short design chat does not need deep reasoning; low effort keeps
+          // replies quick and cheap.
+          output_config: {
+            effort: 'low',
+            format: betaZodOutputFormat(schema),
+          },
+          ...fallbackParams(config.LLM_MODEL),
+        }),
+      (r) => claudeCostMicros(r.model, r.usage),
+    );
   } catch (error) {
+    // The shared budget is full: the user gets that message as it is.
+    if (error instanceof AppError) throw error;
+
     // A bad key, an outage or a rate limit: log what happened, tell the user
     // something they can act on.
     logger.error({ err: error, label }, 'claude request failed');
     throw unavailable();
   }
-
-  // Charged whether or not the answer turns out usable.
-  await recordSpend(`claude:${label}`, claudeCostMicros(response.model, response.usage));
 
   logger.info(
     {

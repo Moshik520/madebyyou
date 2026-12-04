@@ -10,6 +10,7 @@
     "lint": "eslint src",
     "start": "node dist/server.js",
     "test": "vitest run",
+    "test:db": "vitest run --config vitest.db.config.ts",
     "test:watch": "vitest"
   },
   "keywords": [],

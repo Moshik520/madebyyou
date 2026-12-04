@@ -2,7 +2,7 @@ import OpenAI, { toFile } from 'openai';
 import { config } from '../../platform/config.js';
 import { logger } from '../../platform/logger.js';
 import { ESTIMATE_MICROS, imageCostMicros } from '../pricing.js';
-import { assertSharedBudget, recordSpend } from '../spend.js';
+import { withSpend } from '../spend.js';
 import type {
   EditInput,
   GenerateInput,
@@ -31,21 +31,23 @@ export const openAiImageProvider: ImageGenProvider = {
   name: 'openai:gpt-image-2.5-flare',
 
   async generate(input: GenerateInput): Promise<Buffer> {
-    await assertSharedBudget(ESTIMATE_MICROS.image);
-
     const started = Date.now();
 
-    const response = await getClient().images.generate({
-      model: MODEL,
-      prompt: input.prompt,
-      size: `${input.width}x${input.height}`,
-      quality: config.IMAGE_QUALITY,
-      background: 'transparent',
-      output_format: 'png',
-      n: 1,
-    });
-
-    await recordSpend('image', imageCostMicros(response.usage));
+    const response = await withSpend(
+      'image',
+      ESTIMATE_MICROS.image,
+      () =>
+        getClient().images.generate({
+          model: MODEL,
+          prompt: input.prompt,
+          size: `${input.width}x${input.height}`,
+          quality: config.IMAGE_QUALITY,
+          background: 'transparent',
+          output_format: 'png',
+          n: 1,
+        }),
+      (r) => imageCostMicros(r.usage),
+    );
 
     const encoded = response.data?.[0]?.b64_json;
 
@@ -72,22 +74,25 @@ export const openAiImageEditProvider: ImageEditProvider = {
   name: 'openai:gpt-image-2.5-flare:edit',
 
   async edit(input: EditInput): Promise<Buffer> {
-    await assertSharedBudget(ESTIMATE_MICROS.image);
-
     const started = Date.now();
+    const image = await toFile(input.image, 'source.png', { type: 'image/png' });
 
-    const response = await getClient().images.edit({
-      model: MODEL,
-      image: await toFile(input.image, 'source.png', { type: 'image/png' }),
-      prompt: input.prompt,
-      size: `${input.width}x${input.height}`,
-      quality: config.IMAGE_QUALITY,
-      background: 'transparent',
-      output_format: 'png',
-      n: 1,
-    });
-
-    await recordSpend('image', imageCostMicros(response.usage));
+    const response = await withSpend(
+      'image:edit',
+      ESTIMATE_MICROS.image,
+      () =>
+        getClient().images.edit({
+          model: MODEL,
+          image,
+          prompt: input.prompt,
+          size: `${input.width}x${input.height}`,
+          quality: config.IMAGE_QUALITY,
+          background: 'transparent',
+          output_format: 'png',
+          n: 1,
+        }),
+      (r) => imageCostMicros(r.usage),
+    );
 
     const encoded = response.data?.[0]?.b64_json;
 

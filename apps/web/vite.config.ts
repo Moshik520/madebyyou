@@ -1,5 +1,6 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import { securityHeaders } from './security-headers.ts'
 
 // The API serves /api, plus the images it keeps on disk under /static and
 // /assets. Dev and preview both need these, and `preview` does not inherit
@@ -16,5 +17,6 @@ export default defineConfig({
   // serves product images there, so a built bundle under /assets never loads.
   build: { assetsDir: 'bundle' },
   server: { proxy },
-  preview: { proxy },
+  // The production headers, so the E2E suite runs under the real policy.
+  preview: { proxy, headers: securityHeaders },
 })

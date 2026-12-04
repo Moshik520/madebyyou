@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useCart } from '../cart/useCart';
 import { useAuth } from '../auth/useAuth';
@@ -12,6 +12,9 @@ export function CartPage() {
   const navigate = useNavigate();
 
   const [checkingOut, setCheckingOut] = useState(false);
+  // One key for this checkout: a double click or a retry after a network error
+  // sends the same key and gets back the same order.
+  const checkoutKey = useRef(crypto.randomUUID());
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
   async function handleCheckout() {
@@ -19,7 +22,7 @@ export function CartPage() {
     setCheckoutError(null);
 
     try {
-      const data = await createOrder();
+      const data = await createOrder(checkoutKey.current);
       await refresh();
       navigate(`/orders/${data.order.id}`);
     } catch (err: unknown) {

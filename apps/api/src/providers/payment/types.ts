@@ -5,6 +5,11 @@ export type ChargeInput = {
   currency: string;
   /** Opaque token from the payment form. Never raw card data. */
   cardToken: string;
+  /**
+   * The same key for every retry of one payment attempt. A real gateway uses
+   * it to return the first result instead of charging the card again.
+   */
+  idempotencyKey: string;
 };
 
 export type ChargeResult =

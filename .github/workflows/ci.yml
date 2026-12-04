@@ -13,6 +13,22 @@ jobs:
       run:
         working-directory: apps/api
 
+    # For the tests that need a real database, such as concurrent budget checks.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: apd
+          POSTGRES_PASSWORD: apd_local_dev
+          POSTGRES_DB: apd
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U apd -d apd"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+
     steps:
       - uses: actions/checkout@v4
 
@@ -39,6 +55,12 @@ jobs:
 
       - name: Tests
         run: npm test
+
+      - name: Database tests
+        run: npx prisma migrate deploy && npm run test:db
+        env:
+          DATABASE_URL: postgresql://apd:apd_local_dev@localhost:5432/apd
+          JWT_SECRET: ci-only-secret-value-that-is-long-enough-32
 
   web:
     name: Web
@@ -89,6 +111,9 @@ jobs:
       DATABASE_URL: postgresql://apd:apd_local_dev@localhost:5432/apd
       JWT_SECRET: ci-only-secret-value-that-is-long-enough-32
       IMAGE_PROVIDER: mock
+      # Every test registers its own user from the same address, which the
+      # real limits would stop. The limits have their own tests in the API job.
+      RATE_LIMIT_MULTIPLIER: 100
 
     steps:
       - uses: actions/checkout@v4

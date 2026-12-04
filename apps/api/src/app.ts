@@ -37,6 +37,12 @@ export function createApp(): Express {
 );
 
 
+  // One proxy sits in front of the API: nginx in production, Vite in
+  // development. Trusting exactly that one hop makes req.ip the real client,
+  // read from X-Forwarded-For, which the rate limits key on. Trusting more hops
+  // would let a client fake its address by sending the header itself.
+  app.set('trust proxy', 1);
+
   app.use(express.json());
   app.use('/static', express.static(STORAGE_ROOT, { index: false }));
   app.use('/assets', express.static(ASSETS_ROOT, { index: false }));

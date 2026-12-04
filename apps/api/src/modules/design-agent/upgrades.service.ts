@@ -34,6 +34,7 @@ import {
   upgradeStyle,
   type UpgradeStyle,
 } from './upgrade-catalog.js';
+import { withProjectLease } from './project-lease.js';
 
 const ARTWORK_SIZE = 1024;
 
@@ -116,7 +117,12 @@ async function storeAsset(
  * around the unchanged artwork; our code restyles the text. A text-only design
  * has no artwork, so its upgrades are text restyles only and cost nothing.
  */
-export async function createUpgradeRound(userId: string, projectId: string, versionId: string) {
+/** Three upgrade previews for a version. One model request at a time per design. */
+export function createUpgradeRound(userId: string, projectId: string, versionId: string) {
+  return withProjectLease(userId, projectId, () => makeUpgradeRound(userId, projectId, versionId));
+}
+
+async function makeUpgradeRound(userId: string, projectId: string, versionId: string) {
   const project = await prisma.designProject.findFirst({
     where: { id: projectId, userId },
     select: {
