@@ -14,6 +14,9 @@ RUN npm ci
 COPY tsconfig.json prisma.config.ts ./
 COPY prisma ./prisma
 COPY src ./src
+# The migrate service runs the seed from this stage, and the seed only adds a
+# product colour whose photo it finds here.
+COPY assets ./assets
 
 # generate needs a connection string to parse, but contacts no database. The
 # real one is injected at runtime.
