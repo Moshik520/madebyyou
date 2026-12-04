@@ -27,3 +27,7 @@ export type LoginInput = z.infer<typeof loginSchema>;
 export const guestSchema = z.object({ ref: signupRefSchema }).default({ ref: undefined });
 
 export type GuestInput = z.infer<typeof guestSchema>;
+
+export const adoptGuestSchema = z.object({ guestToken: z.string().min(1) });
+
+export type AdoptGuestInput = z.infer<typeof adoptGuestSchema>;

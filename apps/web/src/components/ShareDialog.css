@@ -29,6 +29,10 @@
   border-radius: var(--radius);
 }
 
+.share__name {
+  margin-bottom: 14px;
+}
+
 .share__text:focus-visible {
   outline: 3px solid var(--brand-blue-dark);
   outline-offset: 1px;

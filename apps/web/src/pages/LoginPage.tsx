@@ -1,11 +1,13 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth';
+import { nextPath } from '../lib/next-path';
 import './AuthPages.css';
 
 export function LoginPage() {
   const { signIn } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -19,7 +21,7 @@ export function LoginPage() {
 
     try {
       await signIn(email, password);
-      navigate('/');
+      navigate(nextPath(location.search));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'ההתחברות נכשלה');
     } finally {

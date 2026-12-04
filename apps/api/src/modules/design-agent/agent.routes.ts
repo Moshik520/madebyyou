@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { authenticate, requireAiAccess } from '../auth/auth.middleware.js';
+import { authenticate } from '../auth/auth.middleware.js';
 import {
   getChat,
   postColor,
@@ -15,7 +15,9 @@ import {
 
 export const designAgentRouter = Router();
 
-designAgentRouter.use(authenticate, requireAiAccess);
+// Open to every session, anonymous ones included; what a session may spend on
+// models is held by the shared budget in providers/spend.ts.
+designAgentRouter.use(authenticate);
 
 designAgentRouter.get('/:projectId/conversation', getChat);
 designAgentRouter.post('/:projectId/messages', postMessage);

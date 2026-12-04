@@ -11,7 +11,8 @@ import './CustomersPage.css';
 
 /** Designs customers made in the chat and chose to share, in their own words. */
 export function CustomersPage() {
-  const { user } = useAuth();
+  // Whoever is chatting, signed in or not, can take down their own posts here.
+  const { chatUser } = useAuth();
   const [posts, setPosts] = useState<ShowcasePost[] | null>(null);
   const [mine, setMine] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
@@ -32,9 +33,8 @@ export function CustomersPage() {
     };
   }, []);
 
-  // The signed-in customer can take down their own posts from here.
   useEffect(() => {
-    if (!user) return;
+    if (!chatUser) return;
     let cancelled = false;
 
     fetchMyShowcase()
@@ -46,7 +46,7 @@ export function CustomersPage() {
     return () => {
       cancelled = true;
     };
-  }, [user]);
+  }, [chatUser]);
 
   async function handleRemove(postId: string) {
     if (!window.confirm('להסיר את העיצוב מהעמוד?')) return;

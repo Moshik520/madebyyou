@@ -3,8 +3,8 @@ import { prisma } from '../../platform/prisma.js';
 import { config } from '../../platform/config.js';
 import { AppError, ConflictError, UnauthorizedError } from '../../platform/errors.js';
 import { hashPassword, verifyPassword } from './password.js';
-import { signAccessToken } from './token.js';
-import type { GuestInput, LoginInput, RegisterInput } from './auth.schema.js';
+import { signAccessToken, verifyAccessToken } from './token.js';
+import type { AdoptGuestInput, GuestInput, LoginInput, RegisterInput } from './auth.schema.js';
 
 function isUniqueConstraintError(error: unknown): boolean {
   return (
@@ -46,9 +46,9 @@ export async function registerUser(input: RegisterInput) {
 const dummyHash = hashPassword(randomUUID());
 
 /**
- * Opens a demo account in one click, for someone who wants to try the chat
- * without registering. It can use the real models at once; what keeps that
- * safe is the budget all guests share, checked before every model call.
+ * Opens an anonymous chat session for a visitor who is not signed in. It owns
+ * their designs and nothing else; its model calls come out of the shared daily
+ * budget, checked before every call.
  */
 export async function startGuestSession(input: GuestInput) {
   const openedLastHour = await prisma.user.count({
@@ -64,8 +64,7 @@ export async function startGuestSession(input: GuestInput) {
       email: `guest-${randomUUID()}@guest.madebyyou`,
       // Nobody signs in to a guest account with a password; it lives on its token.
       passwordHash: await hashPassword(randomUUID()),
-      name: 'אורח',
-      aiAccess: true,
+      name: null,
       isGuest: true,
       signupRef: input.ref?.toLowerCase() ?? null,
     },
@@ -73,6 +72,42 @@ export async function startGuestSession(input: GuestInput) {
   });
 
   return { token: await signAccessToken(user.id), user };
+}
+
+/**
+ * Someone who designed without an account and then signs in keeps their work:
+ * the anonymous session's designs and shared posts move to the account (a post
+ * keeps the name it was signed with) and the session is
+ * closed. Its spend rows stay as they are, so the shared budget still counts them.
+ */
+export async function adoptGuest(userId: string, input: AdoptGuestInput): Promise<{ moved: number }> {
+  let guestId: string;
+
+  try {
+    guestId = await verifyAccessToken(input.guestToken);
+  } catch {
+    // An expired anonymous session simply has nothing to hand over.
+    return { moved: 0 };
+  }
+
+  if (guestId === userId) return { moved: 0 };
+
+  const [guest, member] = await Promise.all([
+    prisma.user.findUnique({ where: { id: guestId }, select: { isGuest: true } }),
+    prisma.user.findUnique({ where: { id: userId }, select: { isGuest: true } }),
+  ]);
+
+  // Only an anonymous session hands over, and only to a real account.
+  if (!guest?.isGuest || !member || member.isGuest) return { moved: 0 };
+
+  const [projects] = await prisma.$transaction([
+    prisma.designProject.updateMany({ where: { userId: guestId }, data: { userId } }),
+    prisma.asset.updateMany({ where: { userId: guestId }, data: { userId } }),
+    prisma.showcasePost.updateMany({ where: { userId: guestId }, data: { userId } }),
+    prisma.user.delete({ where: { id: guestId } }),
+  ]);
+
+  return { moved: projects.count };
 }
 
 export async function loginUser(input: LoginInput) {

@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Moshik520/madebyyou/actions/workflows/ci.yml/badge.svg)](https://github.com/Moshik520/madebyyou/actions/workflows/ci.yml)
 
-**Live: [madebyyou.duckdns.org](https://madebyyou.duckdns.org)**
+**Live: [getmadebyyou.com](https://getmadebyyou.com)**
 
 A print-on-demand store where you describe the design you want in a chat and
 get it back on the product. Built as a full-stack project: React frontend,

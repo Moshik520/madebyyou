@@ -66,7 +66,7 @@ const SOURCE_BUTTONS: { action: SourceAction; label: string }[] = [
 
 export function DesignerPage() {
   const { projectId } = useParams<{ projectId: string }>();
-  const { user, loading } = useAuth();
+  const { user, chatUser, loading } = useAuth();
   const { addItem, busy: cartBusy } = useCart();
   const navigate = useNavigate();
 
@@ -90,15 +90,13 @@ export function DesignerPage() {
   const bottomRef = useRef<HTMLDivElement>(null);
   const pendingMode = useRef<Promise<unknown> | null>(null);
 
-  const canUseChat = Boolean(user?.aiAccess);
-
   const versionById = useMemo(
     () => new Map((conv?.versions ?? []).map((v) => [v.id, v])),
     [conv?.versions],
   );
 
   useEffect(() => {
-    if (!projectId || loading || !user?.aiAccess) return;
+    if (!projectId || loading || !chatUser) return;
 
     let cancelled = false;
 
@@ -117,10 +115,10 @@ export function DesignerPage() {
     return () => {
       cancelled = true;
     };
-  }, [projectId, loading, user?.aiAccess]);
+  }, [projectId, loading, chatUser]);
 
   useEffect(() => {
-    if (!user || user.isGuest) return;
+    if (!chatUser) return;
     let cancelled = false;
 
     fetchMyShowcase()
@@ -132,7 +130,7 @@ export function DesignerPage() {
     return () => {
       cancelled = true;
     };
-  }, [user]);
+  }, [chatUser]);
 
   // Keep the newest message in view.
   useEffect(() => {
@@ -234,7 +232,7 @@ export function DesignerPage() {
 
   if (loading) return null;
 
-  if (!user) return <Navigate to="/login" replace />;
+  if (!chatUser) return <Navigate to="/login" replace />;
 
   const newChat = project ? (
     <Link
@@ -251,22 +249,6 @@ export function DesignerPage() {
 
     const ok = await act('color', () => chooseProductColor(projectId, colorId));
     if (ok) setProject({ ...project, colorId });
-  }
-
-  if (!canUseChat) {
-    return (
-      <section className="designer-chat">
-        <div className="container">
-          <div className="chat chat--closed" role="note">
-            <h1 className="chat__title">סוכן העיצוב</h1>
-            <p>הצ'אט פתוח כרגע לחשבונות מאושרים בלבד.</p>
-            <Link className="btn btn--primary" to="/">
-              חזרה לקטלוג
-            </Link>
-          </div>
-        </div>
-      </section>
-    );
   }
 
   if (error && !conv) {
@@ -397,7 +379,7 @@ export function DesignerPage() {
                                 הצעות שדרוג
                               </button>
                             )}
-                            {version.mockupUrl && !user?.isGuest && (
+                            {version.mockupUrl && (
                               <button
                                 className="bubble__place"
                                 type="button"
@@ -406,14 +388,24 @@ export function DesignerPage() {
                                 {shared.has(version.id) ? 'עריכת השיתוף' : 'שיתוף'}
                               </button>
                             )}
-                            <button
-                              className="bubble__cart"
-                              type="button"
-                              disabled={cartBusy}
-                              onClick={() => void handleAddToCart(version)}
-                            >
-                              {cartBusy ? 'מוסיף…' : 'הוספה לעגלה'}
-                            </button>
+                            {user ? (
+                              <button
+                                className="bubble__cart"
+                                type="button"
+                                disabled={cartBusy}
+                                onClick={() => void handleAddToCart(version)}
+                              >
+                                {cartBusy ? 'מוסיף…' : 'הוספה לעגלה'}
+                              </button>
+                            ) : (
+                              // Ordering needs an account; the design comes along.
+                              <Link
+                                className="bubble__cart"
+                                to={`/register?next=${encodeURIComponent(`/design/${projectId}`)}`}
+                              >
+                                הרשמה להזמנה
+                              </Link>
+                            )}
                           </span>
                         </figcaption>
                       </figure>
@@ -565,6 +557,7 @@ export function DesignerPage() {
           versionId={sharing.id}
           imageUrl={sharing.mockupUrl}
           existing={shared.get(sharing.id) ?? null}
+          askName={!user}
           onClose={() => setSharing(null)}
           onChange={(versionId, post) =>
             setShared((prev) => {

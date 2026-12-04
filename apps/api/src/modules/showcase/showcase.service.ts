@@ -1,4 +1,4 @@
-import { BadRequestError, ForbiddenError, NotFoundError } from '../../platform/errors.js';
+import { BadRequestError, NotFoundError } from '../../platform/errors.js';
 import { prisma } from '../../platform/prisma.js';
 import { localStorageProvider } from '../../providers/storage/local.provider.js';
 import { publicName } from './public-name.js';
@@ -9,6 +9,7 @@ const PAGE_SIZE = 48;
 const postSelect = {
   id: true,
   text: true,
+  authorName: true,
   createdAt: true,
   designVersionId: true,
   user: { select: { name: true } },
@@ -23,6 +24,7 @@ const postSelect = {
 type PostRow = {
   id: string;
   text: string;
+  authorName: string | null;
   createdAt: Date;
   designVersionId: string;
   user: { name: string | null };
@@ -39,7 +41,7 @@ function toPostDto(post: PostRow) {
     id: post.id,
     designVersionId: post.designVersionId,
     text: post.text,
-    authorName: publicName(post.user.name),
+    authorName: post.authorName ?? publicName(post.user.name),
     productName: post.designVersion.project.product.name,
     productSlug: post.designVersion.project.product.slug,
     imageUrl: mockup ? localStorageProvider.publicUrl(mockup.storageKey) : null,
@@ -59,7 +61,7 @@ export async function listPosts() {
   return posts.map(toPostDto);
 }
 
-/** The signed-in customer's own posts, hidden ones included, so they can manage them. */
+/** The caller's own posts, hidden ones included, so they can manage them. */
 export async function listMyPosts(userId: string) {
   const posts = await prisma.showcasePost.findMany({
     where: { userId },
@@ -75,12 +77,11 @@ export async function listMyPosts(userId: string) {
  * is already shared. One post per version.
  */
 export async function shareVersion(userId: string, versionId: string, input: SharePostInput) {
-  // The page is public and a guest is anonymous, so only real accounts post.
   const author = await prisma.user.findUnique({ where: { id: userId }, select: { isGuest: true } });
 
-  if (author?.isGuest) {
-    throw new ForbiddenError('שיתוף בעמוד הלקוחות פתוח לחשבונות רשומים בלבד');
-  }
+  // A visitor without an account signs with the name they typed, if any. An
+  // account always signs with its own first name, so the field is ignored.
+  const authorName = author?.isGuest ? input.name || null : null;
 
   const version = await prisma.designVersion.findFirst({
     where: { id: versionId, project: { userId } },
@@ -97,8 +98,8 @@ export async function shareVersion(userId: string, versionId: string, input: Sha
 
   const post = await prisma.showcasePost.upsert({
     where: { designVersionId: version.id },
-    create: { userId, designVersionId: version.id, text: input.text },
-    update: { text: input.text },
+    create: { userId, designVersionId: version.id, text: input.text, authorName },
+    update: { text: input.text, authorName },
     select: postSelect,
   });
 

@@ -2,7 +2,7 @@ import OpenAI, { toFile } from 'openai';
 import { config } from '../../platform/config.js';
 import { logger } from '../../platform/logger.js';
 import { ESTIMATE_MICROS, imageCostMicros } from '../pricing.js';
-import { assertGuestBudget, recordSpend } from '../spend.js';
+import { assertSharedBudget, recordSpend } from '../spend.js';
 import type {
   EditInput,
   GenerateInput,
@@ -31,7 +31,7 @@ export const openAiImageProvider: ImageGenProvider = {
   name: 'openai:gpt-image-2.5-flare',
 
   async generate(input: GenerateInput): Promise<Buffer> {
-    await assertGuestBudget(ESTIMATE_MICROS.image);
+    await assertSharedBudget(ESTIMATE_MICROS.image);
 
     const started = Date.now();
 
@@ -72,7 +72,7 @@ export const openAiImageEditProvider: ImageEditProvider = {
   name: 'openai:gpt-image-2.5-flare:edit',
 
   async edit(input: EditInput): Promise<Buffer> {
-    await assertGuestBudget(ESTIMATE_MICROS.image);
+    await assertSharedBudget(ESTIMATE_MICROS.image);
 
     const started = Date.now();
 

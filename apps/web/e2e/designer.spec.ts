@@ -71,15 +71,15 @@ async function openDesigner(page: import('@playwright/test').Page) {
   await page.waitForURL('**/design/**');
 }
 
-test('an account that is not approved sees that the chat is closed', async ({
+test('an account that is not approved can still use the chat', async ({
   signedInPage: page,
 }) => {
   const designerPage = new DesignerPage(page);
 
   await openDesigner(page);
 
-  await expect(designerPage.closedNotice).toBeVisible();
-  await expect(designerPage.messageInput).toHaveCount(0);
+  // Unapproved accounts share the daily budget instead of being shut out.
+  await expect(designerPage.title).toBeVisible();
 });
 
 test('after describing the idea, an approved user picks one of three paths', async ({

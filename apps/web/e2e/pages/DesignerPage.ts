@@ -5,7 +5,6 @@ export class DesignerPage {
   readonly title: Locator;
   readonly messageInput: Locator;
   readonly sendButton: Locator;
-  readonly closedNotice: Locator;
   readonly newChatLink: Locator;
 
   constructor(page: Page) {
@@ -13,7 +12,6 @@ export class DesignerPage {
     this.title = page.getByRole('heading', { name: 'סוכן העיצוב' });
     this.messageInput = page.getByLabel('הודעה');
     this.sendButton = page.getByRole('button', { name: 'שליחה' });
-    this.closedNotice = page.getByText("הצ'אט פתוח כרגע לחשבונות מאושרים בלבד");
     this.newChatLink = page.getByRole('link', { name: "צ'אט חדש" });
   }
 

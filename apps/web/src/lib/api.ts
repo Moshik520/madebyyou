@@ -86,9 +86,9 @@ export type AuthUser = {
   id: string;
   email: string;
   name: string | null;
-  /** Approved for the real Claude chat and image models. */
+  /** Approved by the admin: model calls are outside the shared daily budget. */
   aiAccess: boolean;
-  /** A demo visitor who skipped registration. */
+  /** An anonymous chat session for a visitor who is not signed in. */
   isGuest: boolean;
 };
 
@@ -114,7 +114,15 @@ export function register(
   });
 }
 
-/** Opens a demo account in one click, no registration. */
+/** Hands an anonymous visitor's designs to the account they just signed in to. */
+export function adoptGuest(guestToken: string): Promise<{ moved: number }> {
+  return request('/auth/adopt-guest', {
+    method: 'POST',
+    body: JSON.stringify({ guestToken }),
+  });
+}
+
+/** Opens an anonymous chat session for a visitor who is not signed in. */
 export function startGuest(ref?: string): Promise<{ token: string; user: AuthUser }> {
   return request('/auth/guest', {
     method: 'POST',
@@ -500,6 +508,7 @@ export type ShowcasePost = {
 };
 
 export const SHOWCASE_TEXT_MAX = 280;
+export const SHOWCASE_NAME_MAX = 30;
 
 export function fetchShowcase(): Promise<{ posts: ShowcasePost[] }> {
   return request('/showcase');
@@ -510,10 +519,15 @@ export function fetchMyShowcase(): Promise<{ posts: ShowcasePost[] }> {
 }
 
 /** Shares a version, or updates the words on it if it is already shared. */
-export function shareDesign(versionId: string, text: string): Promise<{ post: ShowcasePost }> {
+/** `name` signs the post for a visitor without an account; an account signs with its own name. */
+export function shareDesign(
+  versionId: string,
+  text: string,
+  name?: string,
+): Promise<{ post: ShowcasePost }> {
   return request(`/showcase/versions/${versionId}`, {
     method: 'PUT',
-    body: JSON.stringify({ text }),
+    body: JSON.stringify({ text, name }),
   });
 }
 

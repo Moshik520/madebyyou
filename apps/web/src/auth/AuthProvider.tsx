@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
+  adoptGuest,
   ApiError,
   fetchMe,
   login as loginRequest,
@@ -12,7 +13,8 @@ import { clearToken, getToken, setToken } from '../lib/token';
 import { AuthContext, type AuthState } from './auth-context';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(null);
+  // Whoever the stored token belongs to: an account or an anonymous session.
+  const [session, setSession] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
 
   // On first load: if a token is stored, ask the API who it belongs to.
@@ -25,7 +27,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const check = getToken()
       ? fetchMe()
           .then((data) => {
-            if (!cancelled) setUser(data.user);
+            if (!cancelled) setSession(data.user);
           })
           .catch((err: unknown) => {
             // Only the server saying the token is no good signs the user out.
@@ -44,38 +46,63 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const signIn = useCallback(async (email: string, password: string) => {
-    const data = await loginRequest(email, password);
-    setToken(data.token);
-    setUser(data.user);
-  }, []);
+  /** Starts using an account's token, bringing along any anonymous designs. */
+  const adopt = useCallback(
+    async (token: string, account: AuthUser) => {
+      const anonymousToken = session?.isGuest ? getToken() : null;
+
+      setToken(token);
+      setSession(account);
+
+      if (anonymousToken) {
+        // Best effort: failing to move the designs must not fail the sign-in.
+        await adoptGuest(anonymousToken).catch(() => undefined);
+      }
+    },
+    [session],
+  );
+
+  const signIn = useCallback(
+    async (email: string, password: string) => {
+      const data = await loginRequest(email, password);
+      await adopt(data.token, data.user);
+    },
+    [adopt],
+  );
 
   const signUp = useCallback(
     async (email: string, password: string, name?: string) => {
       await registerRequest(email, password, name, signupRef());
       // Registration does not return a token, so sign in right after.
       const data = await loginRequest(email, password);
-      setToken(data.token);
-      setUser(data.user);
+      await adopt(data.token, data.user);
     },
-    [],
+    [adopt],
   );
 
-  const tryAsGuest = useCallback(async () => {
-    if (user) return;
+  const ensureChatSession = useCallback(async () => {
+    if (session) return;
     const data = await startGuest(signupRef());
     setToken(data.token);
-    setUser(data.user);
-  }, [user]);
+    setSession(data.user);
+  }, [session]);
 
   const signOut = useCallback(() => {
     clearToken();
-    setUser(null);
+    setSession(null);
   }, []);
 
   const value = useMemo<AuthState>(
-    () => ({ user, loading, signIn, signUp, tryAsGuest, signOut }),
-    [user, loading, signIn, signUp, tryAsGuest, signOut],
+    () => ({
+      user: session && !session.isGuest ? session : null,
+      chatUser: session,
+      loading,
+      signIn,
+      signUp,
+      ensureChatSession,
+      signOut,
+    }),
+    [session, loading, signIn, signUp, ensureChatSession, signOut],
   );
 
   return <AuthContext value={value}>{children}</AuthContext>;

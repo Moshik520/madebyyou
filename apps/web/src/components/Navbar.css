@@ -25,7 +25,9 @@
   list-style: none;
   margin: 0;
   padding: 0;
-  margin-inline-start: auto;
+  /* Fills the space between the logo and the account area, links centred in it. */
+  flex: 1;
+  justify-content: center;
 }
 
 .navbar__link {
@@ -71,9 +73,7 @@
 
   .navbar__links {
     order: 3;
-    width: 100%;
-    margin-inline-start: 0;
-    justify-content: center;
+    flex: 0 0 100%;
     flex-wrap: wrap;
   }
 
@@ -139,6 +139,7 @@ a.navbar__cta {
    long email short instead. */
 @media (max-width: 720px) {
   .navbar__account {
+    margin-inline-start: auto;
     flex-shrink: 1;
     flex-wrap: wrap;
     justify-content: flex-end;

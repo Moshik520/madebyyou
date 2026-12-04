@@ -1,11 +1,13 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth';
+import { nextPath } from '../lib/next-path';
 import './AuthPages.css';
 
 export function RegisterPage() {
   const { signUp } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -26,7 +28,7 @@ export function RegisterPage() {
 
     try {
       await signUp(email, password, name.trim() || undefined);
-      navigate('/');
+      navigate(nextPath(location.search));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'ההרשמה נכשלה');
     } finally {

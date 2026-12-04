@@ -13,15 +13,15 @@ type Props = {
 };
 
 /**
- * One click into the design chat, no registration: opens a guest account and
- * goes to the designer. Meant for someone arriving from the link on the CV.
+ * One click into the design chat, no registration: opens an anonymous chat
+ * session and goes to the designer. Meant for someone arriving from the CV.
  */
 export function TryDemoButton({
   className = 'btn btn--primary',
   to = `/products/${DEMO_PRODUCT}/design`,
   label = 'נסו את הדמו בלי הרשמה',
 }: Props) {
-  const { tryAsGuest } = useAuth();
+  const { ensureChatSession } = useAuth();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,7 +31,7 @@ export function TryDemoButton({
     setError(null);
 
     try {
-      await tryAsGuest();
+      await ensureChatSession();
       navigate(to);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'לא הצלחנו לפתוח את הדמו');

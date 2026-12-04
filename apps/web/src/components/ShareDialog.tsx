@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  SHOWCASE_NAME_MAX,
   SHOWCASE_TEXT_MAX,
   deleteShowcasePost,
   shareDesign,
@@ -14,13 +15,23 @@ type ShareDialogProps = {
   imageUrl: string;
   /** The post for this version, when it is already shared. */
   existing: ShowcasePost | null;
+  /** A visitor without an account picks the name the post is signed with. */
+  askName: boolean;
   onClose: () => void;
   onChange: (versionId: string, post: ShowcasePost | null) => void;
 };
 
 /** Shares a design on the "our customers" page with a few words about it. */
-export function ShareDialog({ versionId, imageUrl, existing, onClose, onChange }: ShareDialogProps) {
+export function ShareDialog({
+  versionId,
+  imageUrl,
+  existing,
+  askName,
+  onClose,
+  onChange,
+}: ShareDialogProps) {
   const [text, setText] = useState(existing?.text ?? '');
+  const [name, setName] = useState(existing?.authorName ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
@@ -52,7 +63,8 @@ export function ShareDialog({ versionId, imageUrl, existing, onClose, onChange }
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    void run(async () => (await shareDesign(versionId, text.trim())).post);
+    const signature = askName ? name.trim() : undefined;
+    void run(async () => (await shareDesign(versionId, text.trim(), signature)).post);
   }
 
   const tooShort = text.trim().length < 2;
@@ -83,6 +95,22 @@ export function ShareDialog({ versionId, imageUrl, existing, onClose, onChange }
           </div>
         ) : (
           <form onSubmit={handleSubmit}>
+            {askName && (
+              <>
+                <label className="share__label" htmlFor="share-name">
+                  השם שיופיע (לא חובה)
+                </label>
+                <input
+                  id="share-name"
+                  className="share__text share__name"
+                  maxLength={SHOWCASE_NAME_MAX}
+                  placeholder="למשל: נועה"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  disabled={busy}
+                />
+              </>
+            )}
             <label className="share__label" htmlFor="share-text">
               כמה מילים על העיצוב
             </label>
@@ -97,7 +125,11 @@ export function ShareDialog({ versionId, imageUrl, existing, onClose, onChange }
               disabled={busy}
             />
             <p className="share__hint">
-              <span>יופיע בעמוד "הלקוחות שלנו" עם השם הפרטי שלכם בלבד.</span>
+              <span>
+                {askName
+                  ? 'יופיע בעמוד "הלקוחות שלנו" עם השם שכתבתם, או בלי שם.'
+                  : 'יופיע בעמוד "הלקוחות שלנו" עם השם הפרטי שלכם בלבד.'}
+              </span>
               <span className="share__count">
                 {text.length}/{SHOWCASE_TEXT_MAX}
               </span>

@@ -6,26 +6,30 @@ import { currentContext } from '../platform/request-context.js';
 import { dayAgo } from './access.js';
 import { dollarsToMicros, wouldExceed } from './pricing.js';
 
-/** Whether the current request comes from a demo guest. Looked up once per request. */
-async function callerIsGuest(): Promise<boolean> {
+/**
+ * Whether the current request is paid from the shared budget: anyone the admin
+ * has not approved, signed in or anonymous. Looked up once per request. Calls
+ * outside a request (local scripts) are not limited.
+ */
+async function callerOnSharedBudget(): Promise<boolean> {
   const context = currentContext();
   if (!context) return false;
 
-  if (context.guest === undefined) {
+  if (context.sharedBudget === undefined) {
     const user = await prisma.user.findUnique({
       where: { id: context.userId },
-      select: { isGuest: true },
+      select: { aiAccess: true },
     });
-    context.guest = user?.isGuest ?? false;
+    context.sharedBudget = !user?.aiAccess;
   }
 
-  return context.guest;
+  return context.sharedBudget;
 }
 
-/** What all guests together spent over the last 24 hours. */
-export async function guestSpendToday(): Promise<number> {
+/** What everyone on the shared budget spent together over the last 24 hours. */
+export async function sharedSpendToday(): Promise<number> {
   const result = await prisma.aiSpend.aggregate({
-    where: { guest: true, createdAt: { gte: dayAgo() } },
+    where: { sharedBudget: true, createdAt: { gte: dayAgo() } },
     _sum: { costMicros: true },
   });
 
@@ -33,16 +37,16 @@ export async function guestSpendToday(): Promise<number> {
 }
 
 /**
- * Called before every paid model call. Guests share one daily budget, so a
- * call that might take their combined spend past it is refused. Approved
- * accounts are not affected.
+ * Called before every paid model call. Everyone who is not approved shares one
+ * daily budget, so a call that might take the combined spend past it is
+ * refused before it runs. Approved accounts are not affected.
  */
-export async function assertGuestBudget(estimateMicros: number): Promise<void> {
-  if (!(await callerIsGuest())) return;
+export async function assertSharedBudget(estimateMicros: number): Promise<void> {
+  if (!(await callerOnSharedBudget())) return;
 
-  const spent = await guestSpendToday();
+  const spent = await sharedSpendToday();
 
-  if (wouldExceed(spent, estimateMicros, dollarsToMicros(config.GUEST_DAILY_BUDGET_USD))) {
+  if (wouldExceed(spent, estimateMicros, dollarsToMicros(config.SHARED_DAILY_BUDGET_USD))) {
     throw new AppError(429, 'DEMO_BUDGET', 'הדמו מלא להיום. אפשר לנסות שוב מחר.');
   }
 }
@@ -55,7 +59,7 @@ export async function recordSpend(label: string, costMicros: number): Promise<vo
     await prisma.aiSpend.create({
       data: {
         userId: context?.userId ?? null,
-        guest: await callerIsGuest(),
+        sharedBudget: await callerOnSharedBudget(),
         label,
         costMicros,
       },
