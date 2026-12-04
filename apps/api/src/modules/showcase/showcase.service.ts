@@ -1,4 +1,4 @@
-import { BadRequestError, NotFoundError } from '../../platform/errors.js';
+import { BadRequestError, ForbiddenError, NotFoundError } from '../../platform/errors.js';
 import { prisma } from '../../platform/prisma.js';
 import { localStorageProvider } from '../../providers/storage/local.provider.js';
 import { publicName } from './public-name.js';
@@ -75,6 +75,13 @@ export async function listMyPosts(userId: string) {
  * is already shared. One post per version.
  */
 export async function shareVersion(userId: string, versionId: string, input: SharePostInput) {
+  // The page is public and a guest is anonymous, so only real accounts post.
+  const author = await prisma.user.findUnique({ where: { id: userId }, select: { isGuest: true } });
+
+  if (author?.isGuest) {
+    throw new ForbiddenError('שיתוף בעמוד הלקוחות פתוח לחשבונות רשומים בלבד');
+  }
+
   const version = await prisma.designVersion.findFirst({
     where: { id: versionId, project: { userId } },
     select: { id: true, mockupAssetId: true },

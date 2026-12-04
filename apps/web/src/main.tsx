@@ -5,6 +5,9 @@ import { AuthProvider } from './auth/AuthProvider'
 import { CartProvider } from './cart/CartProvider'
 import './index.css'
 import App from './App.tsx'
+import { captureSignupRef } from './lib/signup-ref'
+
+captureSignupRef()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

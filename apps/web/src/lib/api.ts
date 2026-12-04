@@ -88,6 +88,8 @@ export type AuthUser = {
   name: string | null;
   /** Approved for the real Claude chat and image models. */
   aiAccess: boolean;
+  /** A demo visitor who skipped registration. */
+  isGuest: boolean;
 };
 
 export function login(
@@ -104,10 +106,19 @@ export function register(
   email: string,
   password: string,
   name?: string,
+  ref?: string,
 ): Promise<{ user: AuthUser }> {
   return request('/auth/register', {
     method: 'POST',
-    body: JSON.stringify(name ? { email, password, name } : { email, password }),
+    body: JSON.stringify({ email, password, name, ref }),
+  });
+}
+
+/** Opens a demo account in one click, no registration. */
+export function startGuest(ref?: string): Promise<{ token: string; user: AuthUser }> {
+  return request('/auth/guest', {
+    method: 'POST',
+    body: JSON.stringify({ ref }),
   });
 }
 

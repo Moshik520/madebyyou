@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth';
+import { TryDemoButton } from '../components/TryDemoButton';
 import { createDesignProject } from '../lib/api';
 
 /**
@@ -14,6 +15,7 @@ export function DesignerStartPage() {
   const colorId = searchParams.get('color');
   const { user, loading } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [error, setError] = useState<string | null>(null);
   const started = useRef(false);
@@ -35,8 +37,26 @@ export function DesignerStartPage() {
 
   if (loading) return null;
 
+  // Signed out: the chat needs an account, and a demo guest account is one click.
   if (!user) {
-    return <Navigate to="/login" replace />;
+    const here = location.pathname + location.search;
+
+    return (
+      <section className="section">
+        <div className="container" style={{ textAlign: 'center' }}>
+          <h1 className="section__title">כדי לעצב צריך חשבון</h1>
+          <p className="section__subtitle" style={{ marginInline: 'auto' }}>
+            אפשר לנסות את הצ'אט מיד כאורח, בלי הרשמה, או להתחבר לחשבון קיים.
+          </p>
+          <div style={{ display: 'flex', gap: 14, justifyContent: 'center', flexWrap: 'wrap' }}>
+            <TryDemoButton to={here} label="נסו כאורח" />
+            <Link className="btn btn--ghost" to="/login">
+              התחברות
+            </Link>
+          </div>
+        </div>
+      </section>
+    );
   }
 
   if (error) {

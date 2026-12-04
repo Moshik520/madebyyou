@@ -120,7 +120,7 @@ export function DesignerPage() {
   }, [projectId, loading, user?.aiAccess]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || user.isGuest) return;
     let cancelled = false;
 
     fetchMyShowcase()
@@ -397,7 +397,7 @@ export function DesignerPage() {
                                 הצעות שדרוג
                               </button>
                             )}
-                            {version.mockupUrl && (
+                            {version.mockupUrl && !user?.isGuest && (
                               <button
                                 className="bubble__place"
                                 type="button"

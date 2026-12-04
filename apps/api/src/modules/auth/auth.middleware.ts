@@ -1,6 +1,7 @@
 import type { RequestHandler } from 'express';
 import { ForbiddenError, UnauthorizedError } from '../../platform/errors.js';
 import { prisma } from '../../platform/prisma.js';
+import { runWithContext } from '../../platform/request-context.js';
 import { verifyAccessToken } from './token.js';
 
 export const authenticate: RequestHandler = async (req, _res, next) => {
@@ -14,11 +15,13 @@ export const authenticate: RequestHandler = async (req, _res, next) => {
     const token = header.slice('Bearer '.length).trim();
 
     req.userId = await verifyAccessToken(token);
-
-    next();
   } catch (error) {
     next(error);
+    return;
   }
+
+  // Everything after this point, model calls included, knows whose request it is.
+  runWithContext({ userId: req.userId }, () => next());
 };
 
 /**

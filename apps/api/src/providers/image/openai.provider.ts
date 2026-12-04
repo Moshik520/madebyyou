@@ -1,6 +1,8 @@
 import OpenAI, { toFile } from 'openai';
 import { config } from '../../platform/config.js';
 import { logger } from '../../platform/logger.js';
+import { ESTIMATE_MICROS, imageCostMicros } from '../pricing.js';
+import { assertGuestBudget, recordSpend } from '../spend.js';
 import type {
   EditInput,
   GenerateInput,
@@ -29,6 +31,8 @@ export const openAiImageProvider: ImageGenProvider = {
   name: 'openai:gpt-image-2.5-flare',
 
   async generate(input: GenerateInput): Promise<Buffer> {
+    await assertGuestBudget(ESTIMATE_MICROS.image);
+
     const started = Date.now();
 
     const response = await getClient().images.generate({
@@ -40,6 +44,8 @@ export const openAiImageProvider: ImageGenProvider = {
       output_format: 'png',
       n: 1,
     });
+
+    await recordSpend('image', imageCostMicros(response.usage));
 
     const encoded = response.data?.[0]?.b64_json;
 
@@ -66,6 +72,8 @@ export const openAiImageEditProvider: ImageEditProvider = {
   name: 'openai:gpt-image-2.5-flare:edit',
 
   async edit(input: EditInput): Promise<Buffer> {
+    await assertGuestBudget(ESTIMATE_MICROS.image);
+
     const started = Date.now();
 
     const response = await getClient().images.edit({
@@ -78,6 +86,8 @@ export const openAiImageEditProvider: ImageEditProvider = {
       output_format: 'png',
       n: 1,
     });
+
+    await recordSpend('image', imageCostMicros(response.usage));
 
     const encoded = response.data?.[0]?.b64_json;
 

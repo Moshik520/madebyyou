@@ -7,6 +7,8 @@ export type AuthState = {
   loading: boolean;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string, name?: string) => Promise<void>;
+  /** Signs in as a demo guest; does nothing for someone already signed in. */
+  tryAsGuest: () => Promise<void>;
   signOut: () => void;
 };
 

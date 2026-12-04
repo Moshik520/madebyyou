@@ -19,6 +19,12 @@ const envSchema = z.object({
   DAILY_IMAGE_LIMIT: z.coerce.number().int().positive().default(20),
   // Each round is three images, so this caps upgrades per design.
   UPGRADE_ROUNDS_PER_DESIGN: z.coerce.number().int().nonnegative().default(2),
+
+  // Demo guests skip registration, so instead of a limit each they share one
+  // budget: what all of them together may spend over a rolling 24 hours.
+  GUEST_DAILY_BUDGET_USD: z.coerce.number().nonnegative().default(1),
+  // Guest accounts cost nothing to open, but a script could open millions.
+  GUESTS_PER_HOUR: z.coerce.number().int().positive().default(60),
 });
 
 const parsed = envSchema

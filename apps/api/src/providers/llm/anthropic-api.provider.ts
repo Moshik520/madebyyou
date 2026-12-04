@@ -5,6 +5,8 @@ import type { z } from 'zod';
 import { config } from '../../platform/config.js';
 import { AppError } from '../../platform/errors.js';
 import { logger } from '../../platform/logger.js';
+import { claudeCostMicros, ESTIMATE_MICROS } from '../pricing.js';
+import { assertGuestBudget, recordSpend } from '../spend.js';
 import {
   CLASSIFY_PROMPT,
   buildIntakePrompt,
@@ -84,6 +86,8 @@ async function ask<T>(
   system: string | undefined,
   content: string | Anthropic.Beta.BetaContentBlockParam[],
 ): Promise<T> {
+  await assertGuestBudget(ESTIMATE_MICROS.claude);
+
   const started = Date.now();
 
   let response;
@@ -108,6 +112,9 @@ async function ask<T>(
     logger.error({ err: error, label }, 'claude request failed');
     throw unavailable();
   }
+
+  // Charged whether or not the answer turns out usable.
+  await recordSpend(`claude:${label}`, claudeCostMicros(response.model, response.usage));
 
   logger.info(
     {

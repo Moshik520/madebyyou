@@ -1,7 +1,13 @@
 import { Link } from 'react-router-dom';
+import { useAuth } from '../auth/useAuth';
+import { TryDemoButton } from './TryDemoButton';
 import './Hero.css';
 
 export function Hero() {
+  const { user } = useAuth();
+  // A registered visitor designs from the catalog; the demo is for everyone else.
+  const showDemo = !user || user.isGuest;
+
   return (
     <section className="hero" id="home">
       <div className="hero__inner container">
@@ -19,7 +25,8 @@ export function Hero() {
 
           <div className="hero__actions">
             {/* A design starts from a product, so the main action leads to the catalog. */}
-            <Link className="btn btn--primary" to="/#products">
+            {showDemo && <TryDemoButton />}
+            <Link className={showDemo ? 'btn btn--ghost' : 'btn btn--primary'} to="/#products">
               התחילו לעצב
             </Link>
             <Link className="btn btn--ghost" to="/#how">

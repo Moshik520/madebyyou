@@ -4,8 +4,10 @@ import {
   fetchMe,
   login as loginRequest,
   register as registerRequest,
+  startGuest,
   type AuthUser,
 } from '../lib/api';
+import { signupRef } from '../lib/signup-ref';
 import { clearToken, getToken, setToken } from '../lib/token';
 import { AuthContext, type AuthState } from './auth-context';
 
@@ -50,7 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signUp = useCallback(
     async (email: string, password: string, name?: string) => {
-      await registerRequest(email, password, name);
+      await registerRequest(email, password, name, signupRef());
       // Registration does not return a token, so sign in right after.
       const data = await loginRequest(email, password);
       setToken(data.token);
@@ -59,14 +61,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const tryAsGuest = useCallback(async () => {
+    if (user) return;
+    const data = await startGuest(signupRef());
+    setToken(data.token);
+    setUser(data.user);
+  }, [user]);
+
   const signOut = useCallback(() => {
     clearToken();
     setUser(null);
   }, []);
 
   const value = useMemo<AuthState>(
-    () => ({ user, loading, signIn, signUp, signOut }),
-    [user, loading, signIn, signUp, signOut],
+    () => ({ user, loading, signIn, signUp, tryAsGuest, signOut }),
+    [user, loading, signIn, signUp, tryAsGuest, signOut],
   );
 
   return <AuthContext value={value}>{children}</AuthContext>;

@@ -25,12 +25,21 @@ model User {
   // so revoking takes effect on the next message.
   aiAccess Boolean @default(false)
 
+  // A demo visitor who skipped registration. Guests share one daily budget,
+  // see AiSpend, instead of each having their own limit.
+  isGuest Boolean @default(false)
+  // Where the visitor came from, taken from ?ref= on the first page they
+  // opened (e.g. "cv" for the link on the CV).
+  signupRef String?
+
   designProjects DesignProject[]
   cart           Cart?
   orders         Order[]
   assets         Asset[]
   showcasePosts  ShowcasePost[]
+  aiSpend        AiSpend[]
 
+  @@index([isGuest, createdAt])
   @@map("users")
 }
 
@@ -381,4 +390,22 @@ model ShowcasePost {
   @@index([hidden, createdAt])
   @@index([userId])
   @@map("showcase_posts")
+}
+
+/// What each paid model call cost, worked out from the usage the provider
+/// reported. Summing the guest rows over the last 24 hours is what holds all
+/// demo visitors together to one daily budget.
+model AiSpend {
+  id         String   @id @default(uuid())
+  userId     String?
+  guest      Boolean
+  label      String
+  // Millionths of a dollar, so sums stay exact integers.
+  costMicros Int
+  createdAt  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([guest, createdAt])
+  @@map("ai_spend")
 }
